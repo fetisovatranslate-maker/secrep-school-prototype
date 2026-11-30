@@ -209,11 +209,12 @@ textarea.inp{min-height:132px;resize:vertical;line-height:1.5}
 /* Tags, banners */
 .tag{display:inline-flex;align-items:center;border-radius:999px;padding:4px 12px;font-size:13px;font-weight:600;white-space:nowrap}
 .tag.g{background:var(--color-notification-success-bg);color:var(--color-text-success)}.tag.b{background:var(--color-status-info-muted);color:var(--color-status-info)}.tag.p{background:var(--color-bg-accent-soft);color:var(--color-text-on-soft-accent)}.tag.v{background:var(--color-bg-accent-soft);color:var(--color-brand-violet)}
-.banner{border-radius:16px;padding:16px 20px;display:flex;gap:12px;align-items:flex-start;font-size:14px}
+.banner{inline-size:100%;min-inline-size:0;border-radius:16px;padding:16px 20px;display:flex;gap:12px;align-items:flex-start;font-size:14px}
 .banner.ok{background:var(--color-lime-button-bg);color:var(--color-lime-button-text)}
 .banner.warn{background:var(--color-notification-error-bg);color:var(--color-text-primary)}
 .banner.info{background:var(--color-bg-surface);color:var(--color-text-primary);border:1px solid var(--color-border-default)}
-.banner .bx{flex:1;min-width:0;display:flex;flex-direction:column;gap:8px}
+.banner > svg{flex:none}
+.banner .bx{flex:1;min-inline-size:0;overflow-wrap:anywhere;display:flex;flex-direction:column;gap:8px}
 .ico{width:20px;height:20px;flex:none;margin-top:1px}
 .demo-note{border:1px dashed var(--color-border-strong);border-radius:var(--r-card);padding:20px;color:var(--color-text-muted);font-size:14px;display:flex;flex-direction:column;gap:12px}
 
