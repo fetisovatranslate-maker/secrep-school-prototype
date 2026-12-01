@@ -365,6 +365,16 @@ html:has(.role-footer){scroll-padding-bottom:52px}
 .market-rules-content>.calc{padding:0 16px 16px}
 label:has(#y-msg) .textarea-wrapper{display:flex;block-size:150px}
 .request-message{display:flex;flex-direction:column;gap:8px;margin-top:4px;overflow-wrap:anywhere}
+.candidate-controls{display:flex;flex-direction:column;align-items:stretch;gap:8px;margin-top:auto;padding-top:16px;min-width:0}
+.candidate-controls>.kit-control{display:block;width:100%}
+.candidate-controls .kit-control>button[data-act]{width:100%;height:auto;min-height:40px;white-space:normal;overflow-wrap:anywhere}
+.candidate-controls .kit-control>button[data-act="hide"]{width:auto}
+.candidate-message{display:flex;flex-direction:column;gap:12px;min-width:0;overflow-wrap:anywhere}
+.msgbox .clamp{overflow-wrap:anywhere}
+.msgbox>.kit-control{align-self:flex-start}
+.cand-side .near{min-width:0}
+.cand-side .near span{white-space:normal;overflow-wrap:anywhere}
+@media(max-width:900px){.candidate-controls{flex:1 0 100%;padding-top:0}}
 .entry-links{display:flex;flex-direction:column;align-items:flex-start;gap:16px}
 .market-field > label + [data-kit="textarea"],
 .market-field > .chips + [data-kit="input"],
@@ -527,7 +537,7 @@ var SecRepKit=function(ze){"use strict";function Y(){}const tn=t=>t;function Ut(
     const t = TEACH[teacher];
     return S.drafts[teacher] ||= { rate: String(t.price), msg: teacher === "anna" ? ANNA_MSG : t.msg, consent: false };
   }
-  var UI = { ov: null, toast: null, expanded: {}, freg: null, code: "" };
+  var UI = { ov: null, toast: null, freg: null, code: "" };
   function save() {
     try {
       const { role, ...data } = S;
@@ -912,7 +922,7 @@ var SecRepKit=function(ze){"use strict";function Y(){}const tn=t=>t;function Ut(
     return e;
   }
   function candCard(id, mode) {
-    const t = T(id), r = S.resp[id], d = D(), open = UI.expanded[id];
+    const t = T(id), r = S.resp[id], d = D();
     const frozen = !!d.chosen;
     let tg = "";
     if (d.chosen === id)
@@ -932,10 +942,9 @@ var SecRepKit=function(ze){"use strict";function Y(){}const tn=t=>t;function Ut(
       <div class="cand-name"><b>${t.name}</b>${tg}</div>
       <div class="xs muted">${t.stat}</div>
       <div class="rq-rows xs" style="font-size:14px"><div class="rq-row">${ico.cap}<span>\u0410\u043D\u0433\u043B\u0438\u0439\u0441\u043A\u0438\u0439</span></div><div class="rq-row">${ico.user}<span>${t.students}</span></div><div class="rq-row">${ico.goal}<span>${t.prep}</span></div><div class="rq-row">${ico.pin}<span>${t.fmt}</span></div><div class="rq-row near-row">${ico.clock}<span>\u0411\u043B\u0438\u0436\u0430\u0439\u0448\u0435\u0435 \u043E\u043A\u043D\u043E \u2014 ${nearestText(id)}</span></div></div>
-      <div class="msgbox"><span class="lbl">\u0421\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u0435 \xB7 \u0441\u0442\u0430\u0432\u043A\u0430 ${rub(r.rate)} / 60 \u043C\u0438\u043D</span><p class="${open ? "pre" : "clamp"}">${esc(mask(r.msg))}</p><button class="link" data-act="expand" data-v="${id}">${open ? "\u0421\u0432\u0435\u0440\u043D\u0443\u0442\u044C" : "\u0427\u0438\u0442\u0430\u0442\u044C \u043F\u043E\u043B\u043D\u043E\u0441\u0442\u044C\u044E"}</button></div>
-      ${!frozen && !out ? `<div class="cand-act">${pm() === "self" ? `<button class="btn sec" data-act="askChoose" data-v="${id}">\u0412\u044B\u0431\u0440\u0430\u0442\u044C \u044D\u0442\u043E\u0433\u043E \u043A\u043E\u043B\u043B\u0435\u0433\u0443</button>` : r.inList ? `<button class="btn red" data-act="toggleList" data-v="${id}">\u0423\u0431\u0440\u0430\u0442\u044C \u0438\u0437\xA0\u043F\u043E\u0434\u0431\u043E\u0440\u043A\u0438</button>` : `<button class="btn sec" data-act="toggleList" data-v="${id}">\u0414\u043E\u0431\u0430\u0432\u0438\u0442\u044C \u0432\xA0\u043F\u043E\u0434\u0431\u043E\u0440\u043A\u0443</button>`}<button class="link red hide-narrow" data-act="hide" data-v="${id}">\u0421\u043A\u0440\u044B\u0442\u044C</button></div>` : ""}
+      <div class="msgbox"><span class="lbl">\u0421\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u0435 \xB7 \u0441\u0442\u0430\u0432\u043A\u0430 ${rub(r.rate)} / 60 \u043C\u0438\u043D</span><p class="clamp">${esc(mask(r.msg))}</p><button class="link" data-act="ov" data-v="candidateMessage:${id}">\u0427\u0438\u0442\u0430\u0442\u044C \u043F\u043E\u043B\u043D\u043E\u0441\u0442\u044C\u044E</button></div>
     </div>
-    <div class="cand-side"><div class="price num">\u2248${rub(t.price)}</div><div class="xs muted">\u0437\u0430 \u0443\u0440\u043E\u043A</div><div class="price num" style="font-size:18px;margin-top:8px">${t.rev[0]}</div><div class="xs muted">\u043E\u0442\u0437\u044B\u0432\u043E\u0432</div><div class="rev">${ico.smile}${t.rev[1]} ${ico.sad}${t.rev[2]}</div><div class="near">${nearest(id) ? tag("v", "\u0411\u043B\u0438\u0436\u0430\u0439\u0448\u0435\u0435 \u043E\u043A\u043D\u043E: " + nearShort(id)) : tag("p", "\u0421\u0432\u043E\u0431\u043E\u0434\u043D\u044B\u0445 \u043E\u043A\u043E\u043D \u043D\u0435\u0442")}</div>${!frozen && !out ? `<button class="link red hide-wide" style="margin-top:auto" data-act="hide" data-v="${id}">\u0421\u043A\u0440\u044B\u0442\u044C</button>` : ""}</div>
+    <div class="cand-side"><div class="price num">\u2248${rub(t.price)}</div><div class="xs muted">\u0437\u0430 \u0443\u0440\u043E\u043A</div><div class="price num" style="font-size:18px;margin-top:8px">${t.rev[0]}</div><div class="xs muted">\u043E\u0442\u0437\u044B\u0432\u043E\u0432</div><div class="rev">${ico.smile}${t.rev[1]} ${ico.sad}${t.rev[2]}</div><div class="near">${nearest(id) ? tag("v", "\u0411\u043B\u0438\u0436\u0430\u0439\u0448\u0435\u0435 \u043E\u043A\u043D\u043E: " + nearShort(id)) : tag("p", "\u0421\u0432\u043E\u0431\u043E\u0434\u043D\u044B\u0445 \u043E\u043A\u043E\u043D \u043D\u0435\u0442")}</div>${!frozen && !out ? `<div class="candidate-controls">${pm() === "self" ? `<button class="btn sec" data-act="askChoose" data-v="${id}">\u0412\u044B\u0431\u0440\u0430\u0442\u044C \u044D\u0442\u043E\u0433\u043E \u043A\u043E\u043B\u043B\u0435\u0433\u0443</button>` : r.inList ? `<button class="btn red" data-act="toggleList" data-v="${id}">\u0423\u0431\u0440\u0430\u0442\u044C \u0438\u0437\xA0\u043F\u043E\u0434\u0431\u043E\u0440\u043A\u0438</button>` : `<button class="btn sec" data-act="toggleList" data-v="${id}">\u0414\u043E\u0431\u0430\u0432\u0438\u0442\u044C \u0432\xA0\u043F\u043E\u0434\u0431\u043E\u0440\u043A\u0443</button>`}<button class="link red" data-act="hide" data-v="${id}">\u0421\u043A\u0440\u044B\u0442\u044C</button></div>` : ""}</div>
   </article>`;
   }
   function xResp() {
@@ -1126,6 +1135,16 @@ var SecRepKit=function(ze){"use strict";function Y(){}const tn=t=>t;function Ut(
       return "";
     const d = D();
     const [k, arg] = o.split(":");
+    if (k === "candidateMessage") {
+      const response = S.resp[arg];
+      if (!response)
+        return "";
+      return sidepage("\u0421\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u0435 \u043E\u0442\u043A\u043B\u0438\u043A\u0430", `<section class="candidate-message">
+      <h2>${esc(T(arg).name)}</h2>
+      <p class="muted">\u0421\u0442\u0430\u0432\u043A\u0430 ${rub(response.rate)} / 60 \u043C\u0438\u043D</p>
+      <p class="pre">${esc(mask(response.msg))}</p>
+    </section>`);
+    }
     if (k === "closeRequest") {
       return modal("\u0417\u0430\u043A\u0440\u044B\u0442\u044C \u0437\u0430\u044F\u0432\u043A\u0443?", `<div class="market-field"><label for="close-reason">\u041F\u0440\u0438\u0447\u0438\u043D\u0430 \u0437\u0430\u043A\u0440\u044B\u0442\u0438\u044F</label><input id="close-reason" class="inp" maxlength="160" placeholder="\u041D\u0430\u043F\u0440\u0438\u043C\u0435\u0440, \u043D\u0430\u0448\u043B\u0438 \u043F\u0440\u0435\u043F\u043E\u0434\u0430\u0432\u0430\u0442\u0435\u043B\u044F \u0441\u0430\u043C\u0438"></div><p>\u041A\u043E\u043B\u043B\u0435\u0433\u0438 \u0443\u0432\u0438\u0434\u044F\u0442, \u0447\u0442\u043E \u0437\u0430\u044F\u0432\u043A\u0430 \u0437\u0430\u043A\u0440\u044B\u0442\u0430.</p>`, `<button class="btn red" data-act="confirmCloseRequest">\u0417\u0430\u043A\u0440\u044B\u0442\u044C \u0437\u0430\u044F\u0432\u043A\u0443</button><button class="btn sec" data-act="close">\u041E\u0442\u043C\u0435\u043D\u0430</button>`);
     }
@@ -1397,10 +1416,6 @@ var SecRepKit=function(ze){"use strict";function Y(){}const tn=t=>t;function Ut(
       S.drafts = {};
       openView("list", true);
       toast("\u0417\u0430\u044F\u0432\u043A\u0430 \u043E\u043F\u0443\u0431\u043B\u0438\u043A\u043E\u0432\u0430\u043D\u0430");
-    },
-    expand(v) {
-      UI.expanded[v] = !UI.expanded[v];
-      render();
     },
     toggleList(v) {
       const r = S.resp[v], d = D();
