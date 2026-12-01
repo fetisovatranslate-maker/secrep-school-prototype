@@ -387,8 +387,9 @@ html:has(.role-footer){scroll-padding-bottom:52px}
 .panel-request,.panel-section{display:flex;flex-direction:column;gap:12px;min-width:0}
 .panel-section + .panel-section{margin-block-start:4px}
 .market-sidepage .market-field>label+[data-kit="input"]{margin-top:8px}
+#ov .page .ov-f{padding-bottom:max(52px,env(safe-area-inset-bottom,0px))}
 @media(max-width:499px){
-  .market-sidepage .content .bottom-panel{padding:20px;padding-bottom:max(20px,env(safe-area-inset-bottom,0px))}
+  .market-sidepage .content .bottom-panel{padding-bottom:max(52px,env(safe-area-inset-bottom,0px))}
   .market-panel-actions .kit-control,.market-panel-actions button[data-act]{width:100%}
 }
 .market-rules{margin:0 20px 32px;background:var(--color-bg-surface-muted);border-radius:16px;flex-shrink:0}
