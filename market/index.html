@@ -348,9 +348,9 @@ html[data-theme="dark"]{--color-nav-item-surface:#242424;--color-nav-item-hover:
 .role-switcher [aria-current]{background:var(--color-bg-accent-soft);color:var(--color-text-on-soft-accent)}
 #root:has(.role-footer){scroll-margin-bottom:52px}
 html:has(.role-footer){scroll-padding-bottom:52px}
-.respond-consent{display:flex;align-items:flex-start;gap:12px;font-size:14px;line-height:20px}
-.respond-consent>.kit-control[data-kit="checkbox"]{flex:0 0 24px;width:24px}
-.respond-consent>label{cursor:pointer;min-width:0}
+:is(.respond-consent,.family-consent){display:flex;align-items:flex-start;gap:12px;font-size:14px;line-height:20px}
+:is(.respond-consent,.family-consent)>.kit-control[data-kit="checkbox"]{flex:0 0 24px;width:24px}
+:is(.respond-consent,.family-consent)>label{cursor:pointer;min-width:0}
 .market-sidepage .page-right .header{padding:12px 20px}
 .market-sidepage .market-field>label+[data-kit="input"]{margin-top:8px}
 @media(max-width:499px){
@@ -1128,6 +1128,9 @@ var SecRepKit=function(ze){"use strict";function Y(){}const tn=t=>t;function Ut(
   function sidepage(title, body, foot, help = "") {
     return { title, body, foot, help, sidepage: true };
   }
+  function validRegistrationEmail(email) {
+    return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email);
+  }
   function modal(title, body, foot) {
     return { title, body, foot, wide: false };
   }
@@ -1206,7 +1209,7 @@ var SecRepKit=function(ze){"use strict";function Y(){}const tn=t=>t;function Ut(
       const t = T(S.fam.pick || D().chosen);
       if (fr.step === 2)
         return sidepage("\u0412\u044B\u0431\u043E\u0440 \u0443\u0447\u0438\u0442\u0435\u043B\u044F \xB7 \u0448\u0430\u0433 2 \u0438\u0437 2", `<h2>\u041F\u043E\u0434\u0442\u0432\u0435\u0440\u0434\u0438\u0442\u0435 \u043F\u043E\u0447\u0442\u0443</h2><p class="muted">\u041E\u0442\u043F\u0440\u0430\u0432\u0438\u043B\u0438 \u043A\u043E\u0434 \u043D\u0430 ${esc(fr.email)}. \u0414\u0435\u043C\u043E\u043D\u0441\u0442\u0440\u0430\u0446\u0438\u043E\u043D\u043D\u044B\u0439 \u043A\u043E\u0434 \u2014 123456.</p><input id="f-code" class="inp num" inputmode="numeric" maxlength="6" placeholder="000000" value="${esc(UI.code)}" data-cbind="1" style="font-size:22px;letter-spacing:.3em;max-width:220px"><button class="link" data-act="regBack">\u0418\u0437\u043C\u0435\u043D\u0438\u0442\u044C \u043F\u043E\u0447\u0442\u0443</button>`, `<button class="btn full" data-act="regCode" ${UI.code === "123456" ? "" : "disabled"}>\u041F\u043E\u0434\u0442\u0432\u0435\u0440\u0434\u0438\u0442\u044C</button>`);
-      const okMail = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(fr.email);
+      const okMail = validRegistrationEmail(fr.email);
       return sidepage(
         "\u0412\u044B\u0431\u043E\u0440 \u0443\u0447\u0438\u0442\u0435\u043B\u044F \xB7 \u0448\u0430\u0433 1 \u0438\u0437 2",
         `<div class="row"><div class="ava-s" style="background:var(${t.av})">${t.ini}</div><div><b>${t.name}</b><div class="xs muted">\u0412\u0440\u0435\u043C\u044F \u0437\u0430\u043D\u044F\u0442\u0438\u044F \u0432\u044B\u0431\u0435\u0440\u0435\u0442\u0435 \u043D\u0430\xA0\u0441\u043B\u0435\u0434\u0443\u044E\u0449\u0435\u043C \u0448\u0430\u0433\u0435</div></div></div>
@@ -1214,7 +1217,7 @@ var SecRepKit=function(ze){"use strict";function Y(){}const tn=t=>t;function Ut(
       <div class="market-field"><label for="r-name">\u0412\u0430\u0448\u0435 \u0438\u043C\u044F</label><input id="r-name" class="inp" value="${esc(fr.name)}" data-rbind="name"></div>
       <div class="market-field"><label for="r-mail">\u041F\u043E\u0447\u0442\u0430</label><input id="r-mail" class="inp ${okMail ? "" : "err"}" type="email" value="${esc(fr.email)}" data-rbind="email">${!fr.email || okMail ? "" : '<div class="errtxt">\u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u0430\u0434\u0440\u0435\u0441 \u043F\u043E\u0447\u0442\u044B</div>'}</div>
       <div class="market-field"><span class="lbl">\u041A\u0442\u043E \u0431\u0443\u0434\u0435\u0442 \u0437\u0430\u043D\u0438\u043C\u0430\u0442\u044C\u0441\u044F</span><div class="chips"><button class="chip" data-act="regWho" data-v="child" aria-pressed="${fr.who === "child"}">\u041C\u043E\u0439 \u0440\u0435\u0431\u0451\u043D\u043E\u043A</button><button class="chip" data-act="regWho" data-v="self" aria-pressed="${fr.who === "self"}">\u042F \u0441\u0430\u043C(\u0430)</button></div></div>
-      <label class="check"><input type="checkbox" id="r-ok" data-act="regOk" ${fr.ok ? "checked" : ""}> <span>\u041F\u0440\u0438\u043D\u0438\u043C\u0430\u044E \u0443\u0441\u043B\u043E\u0432\u0438\u044F \u041F\u043E\u043B\u044C\u0437\u043E\u0432\u0430\u0442\u0435\u043B\u044C\u0441\u043A\u043E\u0433\u043E \u0441\u043E\u0433\u043B\u0430\u0448\u0435\u043D\u0438\u044F \u0438\xA0\u041F\u043E\u043B\u0438\u0442\u0438\u043A\u0438 \u043E\u0431\u0440\u0430\u0431\u043E\u0442\u043A\u0438 \u0434\u0430\u043D\u043D\u044B\u0445</span></label>
+      <div class="family-consent"><input type="checkbox" id="r-ok" data-act="regOk" ${fr.ok ? "checked" : ""}><label for="r-ok">\u041F\u0440\u0438\u043D\u0438\u043C\u0430\u044E \u0443\u0441\u043B\u043E\u0432\u0438\u044F \u041F\u043E\u043B\u044C\u0437\u043E\u0432\u0430\u0442\u0435\u043B\u044C\u0441\u043A\u043E\u0433\u043E \u0441\u043E\u0433\u043B\u0430\u0448\u0435\u043D\u0438\u044F \u0438\xA0\u041F\u043E\u043B\u0438\u0442\u0438\u043A\u0438 \u043E\u0431\u0440\u0430\u0431\u043E\u0442\u043A\u0438 \u0434\u0430\u043D\u043D\u044B\u0445</label></div>
 `,
         `<button class="btn full" data-act="regNext" ${fr.ok && okMail && fr.name.trim() ? "" : "disabled"}>\u0414\u0430\u043B\u0435\u0435</button>`
       );
@@ -1681,8 +1684,11 @@ var SecRepKit=function(ze){"use strict";function Y(){}const tn=t=>t;function Ut(
       render();
     },
     regOk(_, el) {
-      UI.freg.ok = el.checked;
-      render();
+      const form = UI.freg;
+      form.ok = el.checked;
+      const next = ovr.querySelector('[data-act="regNext"]');
+      if (next)
+        next.disabled = !(form.ok && validRegistrationEmail(form.email) && form.name.trim());
     },
     regNext() {
       UI.freg.step = 2;
@@ -1778,7 +1784,7 @@ var SecRepKit=function(ze){"use strict";function Y(){}const tn=t=>t;function Ut(
     } else if (el.dataset.rbind) {
       UI.freg[el.dataset.rbind] = el.value;
       const b = document.querySelector('[data-act="regNext"]');
-      const ok = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(UI.freg.email);
+      const ok = validRegistrationEmail(UI.freg.email);
       if (b)
         b.disabled = !(UI.freg.ok && ok && UI.freg.name.trim());
       const m = document.getElementById("r-mail");
