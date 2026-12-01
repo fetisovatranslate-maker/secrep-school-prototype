@@ -353,7 +353,39 @@ html:has(.role-footer){scroll-padding-bottom:52px}
 :is(.respond-consent,.family-consent){display:flex;align-items:flex-start;gap:12px;font-size:14px;line-height:20px}
 :is(.respond-consent,.family-consent)>.kit-control[data-kit="checkbox"]{flex:0 0 24px;width:24px}
 :is(.respond-consent,.family-consent)>label{cursor:pointer;min-width:0}
-.market-sidepage .page-right .header{padding:12px 20px}
+.market-sidepage .page-right > .header{
+  padding:12px 20px;
+  border-block-end:1px solid var(--color-border-soft);
+}
+.market-sidepage .header .title,.market-sidepage .ov-c h2{
+  color:var(--color-text-primary);
+  font-size:16px;
+  font-weight:600;
+  line-height:1.25;
+}
+.market-sidepage .ov-c{
+  color:var(--color-text-primary);
+  font-size:15px;
+  font-weight:400;
+  line-height:1.45;
+  overflow-wrap:anywhere;
+}
+.market-sidepage .ov-c :is(h3,.fee,.lbl,.market-field>label,b,strong),
+.market-sidepage .market-rules summary{
+  color:var(--color-text-primary);
+  font-size:15px;
+  font-weight:600;
+}
+.market-sidepage .ov-c :is(.muted,.help,.kv>span:first-child),
+.market-sidepage .market-rules .tl{
+  color:var(--color-text-muted);
+  font-size:13px;
+  font-weight:400;
+}
+.market-sidepage .ov-c .kv{font-size:15px}
+.market-sidepage .ov-c > p.muted{color:inherit;font-size:inherit}
+.panel-request,.panel-section{display:flex;flex-direction:column;gap:12px;min-width:0}
+.panel-section + .panel-section{margin-block-start:4px}
 .market-sidepage .market-field>label+[data-kit="input"]{margin-top:8px}
 @media(max-width:499px){
   .market-sidepage .content .bottom-panel{padding:20px;padding-bottom:max(20px,env(safe-area-inset-bottom,0px))}
@@ -1136,8 +1168,8 @@ var SecRepKit=function(ze){"use strict";function Y(){}const tn=t=>t;function Ut(
   function modal(title, body, foot) {
     return { title, body, foot, wide: false };
   }
-  function reqFull(o) {
-    return `<div class="rq-title">${o.title}</div><div class="rq-rows">${o.urg ? `<div class="rq-row">${ico.clock}<span>${esc(o.urg)}</span></div>` : ""}<div class="rq-row">${ico.goal}<span>${esc(o.goal)}</span></div><div class="rq-row">${ico.pin}<span>${esc(o.fmt)}</span></div><div class="rq-row">${ico.rate}<span>${esc(o.rate)}</span></div></div><div class="msgbox"><span class="lbl">\u041E\u0431 \u0443\u0447\u0435\u043D\u0438\u043A\u0435</span><p class="pre">${esc(o.msg)}</p></div><div><div class="fee">${o.fee}</div><div class="xs muted">${esc(o.author)}</div></div>`;
+  function reqFull(o, heading = "h2") {
+    return `<div class="panel-request"><${heading} class="rq-title">${o.title}</${heading}><div class="rq-rows">${o.urg ? `<div class="rq-row">${ico.clock}<span>${esc(o.urg)}</span></div>` : ""}<div class="rq-row">${ico.goal}<span>${esc(o.goal)}</span></div><div class="rq-row">${ico.pin}<span>${esc(o.fmt)}</span></div><div class="rq-row">${ico.rate}<span>${esc(o.rate)}</span></div></div><div class="msgbox"><span class="lbl">\u041E\u0431 \u0443\u0447\u0435\u043D\u0438\u043A\u0435</span><p class="pre">${esc(o.msg)}</p></div><div><div class="fee">${o.fee}</div><div class="muted">${esc(o.author)}</div></div></div>`;
   }
   function overlay() {
     const o = UI.ov;
@@ -1194,7 +1226,9 @@ var SecRepKit=function(ze){"use strict";function Y(){}const tn=t=>t;function Ut(
           extra = banner("warn", "\u041F\u044D\u0439 \u043D\u0435 \u043F\u0440\u0438\u043D\u044F\u043B \u043F\u043B\u0430\u0442\u0451\u0436: \u043D\u0435 \u0445\u0432\u0430\u0442\u0438\u043B\u043E \u0441\u0440\u0435\u0434\u0441\u0442\u0432 \u0438\u043B\u0438 \u0431\u0430\u043D\u043A \u043E\u0442\u043A\u043B\u043E\u043D\u0438\u043B \u043E\u043F\u0435\u0440\u0430\u0446\u0438\u044E.") + extra;
       }
       const desc = d.chosen === teacher && !d.accepted ? d.mode === "B" ? `\u041A\u043E\u043B\u043B\u0435\u0433\u0430 \u0415\u043B\u0435\u043D\u0430 \u041A. \u0432\u044B\u0431\u0440\u0430\u043B\u0430 \u0432\u0430\u0441. \u041F\u0440\u0438\u043C\u0438\u0442\u0435 \u0443\u0447\u0435\u043D\u0438\u043A\u0430 \u0434\u043E ${deadlineText()} \u2014 \u0437\u0430\u0442\u0435\u043C \u0441\u0435\u043C\u044C\u044F \u0437\u0430\u043F\u0438\u0448\u0435\u0442\u0441\u044F \u043D\u0430\xA0\u043F\u0435\u0440\u0432\u043E\u0435 \u0437\u0430\u043D\u044F\u0442\u0438\u0435 \u043F\u043E\xA0\u0441\u0441\u044B\u043B\u043A\u0435.` : d.booked ? `\u0421\u0435\u043C\u044C\u044F \u0432\u044B\u0431\u0440\u0430\u043B\u0430 \u0432\u0430\u0441 \u0438\xA0\u0437\u0430\u043F\u0438\u0441\u0430\u043B\u0430\u0441\u044C \u043D\u0430 ${slotText(d.booked)}. \u041F\u0440\u0438\u043C\u0438\u0442\u0435 \u0443\u0447\u0435\u043D\u0438\u043A\u0430 \u0434\u043E ${deadlineText()} \u2014 \u0438\u043D\u0430\u0447\u0435 \u0437\u0430\u043F\u0438\u0441\u044C \u043E\u0442\u043C\u0435\u043D\u0438\u0442\u0441\u044F.` : `\u0421\u0435\u043C\u044C\u044F \u0432\u044B\u0431\u0440\u0430\u043B\u0430 \u0432\u0430\u0441. \u041F\u0440\u0438\u043C\u0438\u0442\u0435 \u0443\u0447\u0435\u043D\u0438\u043A\u0430 \u0434\u043E ${deadlineText()} \u2014 \u0437\u0430\u0442\u0435\u043C \u0441\u0435\u043C\u044C\u044F \u0437\u0430\u043F\u0438\u0448\u0435\u0442\u0441\u044F \u043D\u0430\xA0\u043F\u0435\u0440\u0432\u043E\u0435 \u0437\u0430\u043D\u044F\u0442\u0438\u0435 \u0438\u043B\u0438 \u0432\u044B \u0434\u043E\u0433\u043E\u0432\u043E\u0440\u0438\u0442\u0435\u0441\u044C \u0432\xA0\u0447\u0430\u0442\u0435.` : a[2];
-      return sidepage("\u041C\u043E\u0439 \u043E\u0442\u043A\u043B\u0438\u043A", `<div class="market-field">${tag(a[0], a[1])}<span>${esc(desc)}</span></div>${extra}<div class="lbl muted">\u0417\u0430\u044F\u0432\u043A\u0430 \xB7 \u043E\u0442\xA0\u043A\u043E\u043B\u043B\u0435\u0433\u0438 \u0415\u043B\u0435\u043D\u0430 \u041A.</div>${reqFull(myReqObj(S.req, true))}<div class="lbl muted">\u0412\u0430\u0448 \u043E\u0442\u043A\u043B\u0438\u043A</div><div class="kv"><span>\u0421\u0442\u0430\u0432\u043A\u0430</span><span>${rub(r.rate)} / 60 \u043C\u0438\u043D</span></div><p class="pre">${esc(r.msg)}</p>`, foot);
+      return sidepage("\u041C\u043E\u0439 \u043E\u0442\u043A\u043B\u0438\u043A", `<div class="market-field">${tag(a[0], a[1])}<span>${esc(desc)}</span></div>${extra}
+      <section class="panel-section"><h2>\u0417\u0430\u044F\u0432\u043A\u0430 \u043A\u043E\u043B\u043B\u0435\u0433\u0438</h2>${reqFull(myReqObj(S.req, true), "h3")}</section>
+      <section class="panel-section"><h2>\u0412\u0430\u0448 \u043E\u0442\u043A\u043B\u0438\u043A</h2><div class="kv"><span>\u0421\u0442\u0430\u0432\u043A\u0430</span><span>${rub(r.rate)} / 60 \u043C\u0438\u043D</span></div><p class="pre">${esc(r.msg)}</p></section>`, foot);
     }
     if (k === "send") {
       return modal("\u041E\u0442\u043F\u0440\u0430\u0432\u0438\u0442\u044C \u043F\u043E\u0434\u0431\u043E\u0440\u043A\u0443 \u0441\u0435\u043C\u044C\u0435", `<p class="muted">\u0421\u0435\u043C\u044C\u044F \u043E\u0442\u043A\u0440\u043E\u0435\u0442 \u043F\u043E\u0434\u0431\u043E\u0440\u043A\u0443 \u0431\u0435\u0437\xA0\u0432\u0445\u043E\u0434\u0430 \u0438\xA0\u0432\u044B\u0431\u0435\u0440\u0435\u0442 \u043E\u0434\u043D\u043E\u0433\u043E \u0443\u0447\u0438\u0442\u0435\u043B\u044F. \u041A\u043E\u043D\u0442\u0430\u043A\u0442\u044B \u0438\xA0\u043A\u043E\u043C\u0438\u0441\u0441\u0438\u044F \u0435\u0439 \u043D\u0435 \u0432\u0438\u0434\u043D\u044B.</p><div class="linkbox shortlist-share"><code>${esc(familyUrl())}</code><button class="btn sec" data-act="sendA" data-v="copy">\u0421\u043A\u043E\u043F\u0438\u0440\u043E\u0432\u0430\u0442\u044C</button></div>`);
