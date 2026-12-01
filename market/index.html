@@ -331,7 +331,9 @@ textarea.inp{min-height:132px;resize:vertical;line-height:1.5}
 .kit-control[data-kit="radio"] input{appearance:none}
 .market-status{display:inline-flex;align-items:center}
 #ov button.close,#toast button{border:0;background:transparent}
-.kit-control[data-kit="code"] .code-inputs input{min-width:0;max-width:calc((100% - 40px)/6)}
+.kit-control[data-kit="code"]{display:block;width:100%}
+.kit-control[data-kit="code"] .code-inputs{grid-template-columns:repeat(6,minmax(0,1fr))}
+.kit-control[data-kit="code"] .code-inputs input{min-width:0}
 
 </style><style>
 @media(min-width:901px){.side{align-self:start;position:sticky;top:0;display:flex;align-items:center;height:calc(100svh - 52px);padding-top:52px}}
@@ -1208,7 +1210,7 @@ var SecRepKit=function(ze){"use strict";function Y(){}const tn=t=>t;function Ut(
       const fr = UI.freg || (UI.freg = { name: "", email: "", who: "child", contact: "", ok: false, step: 1 });
       const t = T(S.fam.pick || D().chosen);
       if (fr.step === 2)
-        return sidepage("\u0412\u044B\u0431\u043E\u0440 \u0443\u0447\u0438\u0442\u0435\u043B\u044F \xB7 \u0448\u0430\u0433 2 \u0438\u0437 2", `<h2>\u041F\u043E\u0434\u0442\u0432\u0435\u0440\u0434\u0438\u0442\u0435 \u043F\u043E\u0447\u0442\u0443</h2><p class="muted">\u041E\u0442\u043F\u0440\u0430\u0432\u0438\u043B\u0438 \u043A\u043E\u0434 \u043D\u0430 ${esc(fr.email)}. \u0414\u0435\u043C\u043E\u043D\u0441\u0442\u0440\u0430\u0446\u0438\u043E\u043D\u043D\u044B\u0439 \u043A\u043E\u0434 \u2014 123456.</p><input id="f-code" class="inp num" inputmode="numeric" maxlength="6" placeholder="000000" value="${esc(UI.code)}" data-cbind="1" style="font-size:22px;letter-spacing:.3em;max-width:220px"><button class="link" data-act="regBack">\u0418\u0437\u043C\u0435\u043D\u0438\u0442\u044C \u043F\u043E\u0447\u0442\u0443</button>`, `<button class="btn full" data-act="regCode" ${UI.code === "123456" ? "" : "disabled"}>\u041F\u043E\u0434\u0442\u0432\u0435\u0440\u0434\u0438\u0442\u044C</button>`);
+        return sidepage("\u0412\u044B\u0431\u043E\u0440 \u0443\u0447\u0438\u0442\u0435\u043B\u044F \xB7 \u0448\u0430\u0433 2 \u0438\u0437 2", `<h2>\u041F\u043E\u0434\u0442\u0432\u0435\u0440\u0434\u0438\u0442\u0435 \u043F\u043E\u0447\u0442\u0443</h2><p class="muted">\u041E\u0442\u043F\u0440\u0430\u0432\u0438\u043B\u0438 \u043A\u043E\u0434 \u043D\u0430 ${esc(fr.email)}. \u0414\u0435\u043C\u043E\u043D\u0441\u0442\u0440\u0430\u0446\u0438\u043E\u043D\u043D\u044B\u0439 \u043A\u043E\u0434 \u2014 123456.</p><input id="f-code"><button class="link" data-act="regBack">\u0418\u0437\u043C\u0435\u043D\u0438\u0442\u044C \u043F\u043E\u0447\u0442\u0443</button>`, `<button class="btn full" data-act="regCode" disabled>\u041F\u043E\u0434\u0442\u0432\u0435\u0440\u0434\u0438\u0442\u044C</button>`);
       const okMail = validRegistrationEmail(fr.email);
       return sidepage(
         "\u0412\u044B\u0431\u043E\u0440 \u0443\u0447\u0438\u0442\u0435\u043B\u044F \xB7 \u0448\u0430\u0433 1 \u0438\u0437 2",
@@ -1766,7 +1768,7 @@ var SecRepKit=function(ze){"use strict";function Y(){}const tn=t=>t;function Ut(
     UI.code = event.detail;
     const next = document.querySelector('[data-act="regCode"]');
     if (next)
-      next.disabled = !UI.code === "123456";
+      next.disabled = UI.code !== "123456";
   });
   document.addEventListener("input", (e) => {
     const el = e.target;
@@ -1793,12 +1795,6 @@ var SecRepKit=function(ze){"use strict";function Y(){}const tn=t=>t;function Ut(
       const m = document.getElementById("r-mail");
       if (m)
         m.setAttribute("aria-invalid", String(!ok));
-    } else if (el.dataset.cbind) {
-      UI.code = el.value.replace(/\D/g, "").slice(0, 6);
-      el.value = UI.code;
-      const b = document.querySelector('[data-act="regCode"]');
-      if (b)
-        b.disabled = !UI.code === "123456";
     } else if (el.id === "noone-txt") {
       UI.nooneTxt = el.value;
     }
