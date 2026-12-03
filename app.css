@@ -1822,6 +1822,12 @@ button.side-menu-row {
   margin-top: 16px;
 }
 
+.root .group-card-actions > .kit-button.white {
+  inline-size: auto;
+  max-inline-size: 100%;
+  white-space: normal;
+}
+
 .group-card-actions > .kit-row {
   margin-inline-start: auto;
   font-size: 15px;
