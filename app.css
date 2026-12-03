@@ -1204,6 +1204,58 @@ label.kit-search,
   background: var(--violet-100);
 }
 
+.employee-role {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.employee-role legend {
+  margin-block-end: 4px;
+  padding: 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.employee-role-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+
+.employee-role-option {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 32px;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.employee-role-radio {
+  appearance: none;
+  flex: none;
+  inline-size: 16px;
+  block-size: 16px;
+  margin: 0;
+  border: 1px solid var(--grey-200);
+  border-radius: 50%;
+  background: var(--surface-base);
+  cursor: pointer;
+}
+
+.employee-role-radio:checked {
+  border-color: var(--text-main);
+  background: radial-gradient(circle, var(--surface-base) 2px, var(--text-main) 2.5px);
+}
+
+.employee-role-radio:focus-visible,
+.color-swatch:focus-visible {
+  outline: 2px solid var(--violet-500);
+  outline-offset: 2px;
+}
+
 .color-picker {
   display: flex;
   flex-wrap: wrap;
@@ -1211,14 +1263,15 @@ label.kit-search,
 }
 
 .color-swatch {
-  width: 40px;
-  height: 40px;
+  flex: none;
+  inline-size: 32px;
+  block-size: 32px;
   border-radius: 50%;
   background: var(--swatch);
 }
 
 .color-swatch.active {
-  box-shadow: 0 0 0 2px var(--white), 0 0 0 4px var(--bright-pink);
+  box-shadow: inset 0 0 0 1px var(--text-main), inset 0 0 0 3px var(--surface-base);
 }
 
 .danger-block {

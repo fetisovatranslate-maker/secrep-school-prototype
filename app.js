@@ -1293,7 +1293,9 @@
           const field = body.querySelector(`[data-field="${activeField}"]`);
           if (field) {
             field.focus();
-            field.setSelectionRange(field.value.length, field.value.length);
+            if (typeof field.selectionStart === "number") {
+              field.setSelectionRange(field.value.length, field.value.length);
+            }
           }
         }
         return;
@@ -2087,13 +2089,18 @@
     activeRate.commissionType = dataOf(el, "key") === "fixed" ? "fixed" : "percent";
     requestRender();
   });
-  onClick("teacherRoleToggle", () => {
-    if (!activeAccess) {
-      return;
-    }
-    activeAccess.role = activeAccess.role === "admin" ? "teacher" : "admin";
+  onInput("employeeRole", (el) => {
+    if (!activeAccess || !el.checked) return;
+    activeAccess.role = el.value;
     requestRender();
   });
+  function employeeRoleChoices(role) {
+    return `<fieldset class="employee-role"><legend>Роль сотрудника</legend>
+      <div class="employee-role-options">${[["teacher", "Учитель"], ["admin", "Администратор"]].map(([value, name]) =>
+        `<label class="employee-role-option"><input class="employee-role-radio" type="radio" name="employee-role" value="${value}" data-input="employeeRole" data-field="employee-role-${value}" ${role === value ? "checked" : ""}>${name}</label>`
+      ).join("")}</div>
+    </fieldset>`;
+  }
   onClick("teacherAccessToggle", (el) => {
     if (!activeAccess) {
       return;
@@ -2125,11 +2132,10 @@
     </div>`;
   }
   function accessBlock(draft7) {
-    const roleText = draft7.role === "admin" ? "Админ" : "Учитель";
     const hint = draft7.role === "admin" ? `Админ видит всю школу и${NBSP}может преподавать` : `Учитель видит только свое расписание и${NBSP}своих учеников`;
     return `<div class="form-section">
-    <div class="form-access-row"><div><div class="form-label-strong">Уровень доступа</div><div class="form-hint">${hint}</div></div>
-      <button type="button" class="select-button" data-click="teacherRoleToggle"><span>${esc(roleText)}</span>${chevronRightSvg({ size: 24 })}</button></div>
+    ${employeeRoleChoices(draft7.role)}
+    <div class="form-hint">${hint}</div>
     ${draft7.role === "teacher" ? teacherPermissionRows(draft7) : notificationStyleSwitch("Также ведёт занятия", draft7.teaches, "teacherEditTeaching")}
     ${draft7.role === "admin" && !draft7.teaches && draft7.futureCount ? `<p class="form-hint" role="status">Уроков для переназначения после сохранения — ${draft7.futureCount}.</p>` : ""}
   </div>`;
@@ -2200,7 +2206,7 @@
   }
 
   // src/pages/staff/AddTeacherPanel.ts
-  var LESSON_COLORS = ["magenta", "lavender", "sky", "yellow", "peach", "pink", "blue", "lime"];
+  var LESSON_COLORS = [["magenta", "Сиренево-розовый"], ["lavender", "Лавандовый"], ["sky", "Голубой"], ["yellow", "Жёлтый"], ["peach", "Персиковый"], ["pink", "Розовый"], ["blue", "Синий"], ["lime", "Лаймовый"]];
   var draft = null;
   function fullName(value) {
     return `${value.firstName.trim()} ${value.lastName.trim()}`.trim();
@@ -2229,13 +2235,6 @@
     }
     return isRateDraftValid(employee.rate, true);
   }
-  onClick("addEmployeeRole", (el) => {
-    if (!draft || draft.teacherOnly) {
-      return;
-    }
-    draft.access.role = dataOf(el, "key") === "admin" ? "admin" : "teacher";
-    requestRender();
-  });
   onClick("addEmployeeTeachingToggle", () => {
     if (!draft || draft.access.role !== "admin") {
       return;
@@ -2289,7 +2288,7 @@
     showSuccess(`Сотрудник добавлен: ${name}. Отправьте приглашение по${NBSP}ссылке «Пригласить в${NBSP}SecRep»`);
   });
   function colorPicker(active, click) {
-    return `<div class="color-picker">${LESSON_COLORS.map((color) => `<button type="button" class="color-swatch ${color === active ? "active" : ""}" style="--swatch:var(--lesson-${color}-dot)" data-click="${click}" data-key="${color}" aria-label="Цвет"></button>`).join("")}</div>`;
+    return `<div class="color-picker">${LESSON_COLORS.map(([color, label]) => `<button type="button" class="color-swatch ${color === active ? "active" : ""}" style="--swatch:var(--lesson-${color}-dot)" data-click="${click}" data-key="${color}" aria-label="${label}" aria-pressed="${color === active}"></button>`).join("")}</div>`;
   }
   function render() {
     const current3 = draft ?? emptyDraft();
@@ -2300,8 +2299,8 @@
     return {
       title: current3.teacherOnly ? "Добавить учителя" : "Новый сотрудник",
       body: `<div class="form-section"><h4>Имя сотрудника</h4><div class="form-name-row">${input({ label: "Имя*", filledLabel: "Имя", value: current3.firstName, input: "addTeacherField", field: "firstName", maxlength: NAME_MAX_LENGTH })}${input({ label: "Фамилия", value: current3.lastName, input: "addTeacherField", field: "lastName", maxlength: NAME_MAX_LENGTH })}</div></div>
-      ${current3.teacherOnly ? "" : `<div class="form-section"><h4>Роль</h4>
-        ${tabs([{ key: "teacher", text: "Учитель" }, { key: "admin", text: "Администратор" }], current3.access.role, "addEmployeeRole")}
+      ${current3.teacherOnly ? "" : `<div class="form-section">
+        ${employeeRoleChoices(current3.access.role)}
         ${isAdmin ? switcherRow({ click: "addEmployeeTeachingToggle", content: "Также ведёт занятия", control: modernSwitcher(teaches) }) : ""}
       </div>`}
       ${seatError(current3.access) ? `<div class="form-hint" role="status">${esc(seatError(current3.access))}. Карточку можно создать. Доступ откроется после принятия приглашения и освобождения места.</div>` : ""}
