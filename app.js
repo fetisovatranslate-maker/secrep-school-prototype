@@ -2193,10 +2193,9 @@
     if (employee.status === "waiting") {
       return `<div class="status-connected">Ожидает места <button type="button" class="status-invite" data-click="teacherActivate" data-id="${employee.id}">Активировать</button></div>`;
     }
-    if (employee.connected) return '<div class="status-connected">Активен</div>';
-    const active = isActiveEmployee(employee);
+    if (employee.connected) return "";
     const label = employee.invited ? "Открыть приглашение" : "Пригласить в SecRep";
-    return `<div class="status-connected">${active ? "Активен " : employee.invited ? "Приглашён " : ""}<button type="button" class="status-invite" data-click="teacherInvite" data-id="${employee.id}">${label}</button></div>`;
+    return `<div class="status-connected">${employee.invited ? "Приглашён " : ""}<button type="button" class="status-invite" data-click="teacherInvite" data-id="${employee.id}">${label}</button></div>`;
   }
   function employeeRoleTags(employee) {
     return roleTag(employee.role) + (employee.role === "admin" && isTeachingEmployee(employee) ? roleTag("teacher") : "");
