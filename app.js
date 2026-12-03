@@ -138,6 +138,7 @@
       id,
       name,
       connected,
+      hasTgBot: connected && id % 2 === 1,
       email: connected ? `student${id}@example.com` : null,
       phone: null,
       telegram: null,
@@ -148,12 +149,12 @@
       priceMinutes: 60,
       currencyCode: "RUB",
       teacherLinks: teacherIds2.map((teacherId2) => ({ teacherId: teacherId2, price: 2e3 })),
-      packages: pkg ? [{ name: ["Разговорный", "Голден", "Интенсив"][id % 3] ?? "Абонемент", used: pkg[0], total: pkg[1], validFrom: iso(at(-14, 0)), validTo: iso(at(77, 0)) }] : [],
+      packages: pkg ? [{ id: id * 10, teacherId: teacherIds2[0] ?? null, name: ["Разговорный", "Голден", "Интенсив"][id % 3] ?? "Абонемент", used: pkg[0], total: pkg[1], validFrom: iso(at(-14, 0)), validTo: iso(at(77, 0)) }] : [],
       archived: false
     };
   }
   var db = {
-    school: { name: "Демо школа", tariffName: "Начальная школа", teachersLimit: 5 },
+    school: { name: "Демо школа", tariffName: "Начальная школа", teachersLimit: 5, notificationBot: false },
     teachers: [
       teacher(1, "Преподаватель 01", "teacher", true, "lavender", "Английский", 1e3, "percent", 10, { email: "teacher1@example.com" }),
       teacher(2, "Преподаватель 02", "teacher", true, "pink", "Английский", 1200, "percent", 15, { hasTgBot: true, canAddLessons: true }),
@@ -193,6 +194,8 @@
     history: /* @__PURE__ */ new Map(),
     nextId: 1e3
   };
+  db.students[0].teacherLinks[1].price = 1800;
+  db.students[0].packages.push({ id: 1011, teacherId: 2, name: "Английский", used: 2, total: 8, validFrom: iso(at(-14, 0)), validTo: iso(at(77, 0)) });
   var LESSONS = [
     [0, 8, 1, 2, 101, true],
     [0, 8, 1, 1, 107, true],
@@ -245,6 +248,7 @@
       startMoment: iso(at(day, hours)),
       endMoment: iso(at(day, hours + duration)),
       completed,
+      payment: !completed && !isGroup && day >= 4 ? { kind: "balance", amount: 2000 } : null,
       note: index === 1 ? "Разобрали неправильные глаголы, дома упражнения 4-6" : null
     });
   });
@@ -333,11 +337,75 @@
     return employee.role === "teacher" || employee.teaches !== false;
   }
   function isActiveTeacher(employee) {
-    return !employee.archived && isTeachingEmployee(employee);
+    return isActiveEmployee(employee) && isTeachingEmployee(employee);
   }
-  function requireTeacherSeat() {
-    if (db.teachers.filter(isActiveTeacher).length >= db.school.teachersLimit) {
-      throw new ClientError("На тарифе не осталось мест для учителей");
+  function isActiveEmployee(employee) {
+    return !employee.archived && (employee.status ?? "active") === "active";
+  }
+  function adminLimit(planName = db.school.tariffName) {
+    return TARIFFS.find((plan) => plan.name === planName)?.adminLimit ?? 1;
+  }
+  function activeAdminCount(exceptId) {
+    return db.teachers.filter((employee) => employee.id !== exceptId && employee.role === "admin" && isActiveEmployee(employee)).length;
+  }
+  function seatError(candidate, exceptId) {
+    const adminsFull = candidate.role === "admin" && activeAdminCount(exceptId) >= adminLimit();
+    const teachersFull = isTeachingEmployee(candidate) && db.teachers.filter((employee) => employee.id !== exceptId && isActiveTeacher(employee)).length >= db.school.teachersLimit;
+    if (adminsFull && teachersFull) return "На тарифе нет мест для администраторов и учителей";
+    if (adminsFull) return "На тарифе нет мест для администраторов";
+    if (teachersFull) return "На тарифе нет мест для учителей";
+    return "";
+  }
+  function protectLastAdmin(employee, nextRole) {
+    if (isActiveEmployee(employee) && employee.role === "admin" && nextRole !== "admin" && activeAdminCount(employee.id) === 0) {
+      throw new ClientError("Сначала назначьте другого администратора");
+    }
+  }
+  function recordSchoolNotification(event, lesson, previousTeacher) {
+    if (!db.school.notificationBot) return;
+    const recipients = new Set();
+    const addEmployee = (employee) => {
+      if (employee?.hasTgBot && isActiveEmployee(employee)) recipients.add(employee.name);
+    };
+    if (notificationSettings.adminScheduleChanged) {
+      db.teachers.filter((employee) => employee.role === "admin").forEach(addEmployee);
+    }
+    const cancelled = event === "Занятие отменено";
+    if (notificationSettings[cancelled ? "teacherCancelled" : "teacherRescheduled"]) {
+      addEmployee(db.teachers.find((employee) => employee.id === lesson.teacherId));
+      if (previousTeacher) addEmployee(db.teachers.find((employee) => employee.id === previousTeacher));
+    }
+    if (notificationSettings[cancelled ? "studentCancelled" : "studentRescheduled"]) {
+      const group = db.groups.find((entry) => entry.id === lesson.groupId);
+      const pupilIds = lesson.studentId ? [lesson.studentId] : group?.members.filter((member) => !member.inactive).map((member) => member.studentId) ?? [];
+      db.students.filter((pupil) => pupilIds.includes(pupil.id) && !pupil.archived && pupil.hasTgBot).forEach((pupil) => recipients.add(pupil.name));
+    }
+    if (recipients.size) schoolNotificationLog.unshift({ event, names: [...recipients] });
+  }
+  function cancelLesson(lesson) {
+    if (lesson.cancelled) return;
+    if (lesson.completed) throw new ClientError("Проведённое занятие сохраняется в истории");
+    if (lesson.payment && lesson.studentId) {
+      const pupil = findStudent(lesson.studentId);
+      if (lesson.payment.kind === "balance") pupil.balance += lesson.payment.amount;
+      if (lesson.payment.kind === "package") {
+        const packageEntry = pupil.packages.find((entry) => entry.id === lesson.payment.packageId);
+        if (packageEntry) packageEntry.used = Math.max(0, packageEntry.used - 1);
+      }
+    }
+    recordSchoolNotification("Занятие отменено", lesson);
+    lesson.cancelled = true;
+    lesson.needsTeacher = false;
+  }
+  function isFutureLesson(lesson) {
+    return !lesson.completed && !lesson.cancelled && new Date(lesson.startMoment) > DEMO_NOW;
+  }
+  function employeeFutureLessons(id) {
+    return db.lessons.filter((lesson) => lesson.teacherId === id && !lesson.needsTeacher && isFutureLesson(lesson));
+  }
+  function removeTeachingAssignments(id) {
+    for (const lesson of employeeFutureLessons(id)) {
+      lesson.needsTeacher = true;
     }
   }
   function requireText(value, field, maxLength) {
@@ -369,7 +437,7 @@
     return value;
   }
   function lessonsOverlap(teacherId2, start2, end, exceptId = 0) {
-    return db.lessons.find((l) => l.id !== exceptId && l.teacherId === teacherId2 && new Date(l.startMoment) < end && new Date(l.endMoment) > start2);
+    return db.lessons.find((l) => l.id !== exceptId && !l.cancelled && !l.needsTeacher && l.teacherId === teacherId2 && new Date(l.startMoment) < end && new Date(l.endMoment) > start2);
   }
   var handlers = {
     "school/school_get": () => db.school,
@@ -385,13 +453,11 @@
     "school/teacher_add": (payload) => {
       const role = payload.role === "admin" ? "admin" : "teacher";
       const teaches = isTeachingEmployee({ role, teaches: payload.teaches });
-      if (teaches) {
-        requireTeacherSeat();
-      }
       const id = newId();
       db.teachers.push({
         ...teacher(id, fullNameOf(payload, "Имя сотрудника"), role, false, payload.colorId || "blue", optionalText(payload.subject) ?? "", teaches ? num(payload, "rate") : 0, payload.commissionType === "fixed" ? "fixed" : "percent", teaches ? num(payload, "commissionValue") : 0),
         teaches,
+        status: "draft",
         rateMinutes: teaches ? num(payload, "rateMinutes") : 60,
         currencyCode: teaches ? requireText(payload.currencyCode, "Валюта", 3) : "RUB",
         canAddStudents: role === "admin" || Boolean(payload.canAddStudents),
@@ -407,11 +473,14 @@
     "school/teacher_edit": (payload) => {
       const row2 = findTeacher(num(payload, "id"));
       const role = payload.role === "admin" ? "admin" : "teacher";
-      if (!row2.archived && role === "teacher" && !isTeachingEmployee(row2)) {
-        requireTeacherSeat();
-      }
-      row2.name = requireText(payload.name, "Имя учителя", 100);
-      row2.teaches = isTeachingEmployee(row2) || role === "teacher";
+      const teaches = isTeachingEmployee({ role, teaches: payload.teaches ?? row2.teaches });
+      const name = requireText(payload.name, "Имя сотрудника", 100);
+      protectLastAdmin(row2, role);
+      const error = isActiveEmployee(row2) && seatError({ role, teaches }, row2.id);
+      if (error) throw new ClientError(error);
+      if (isTeachingEmployee(row2) && !teaches) removeTeachingAssignments(row2.id);
+      row2.name = name;
+      row2.teaches = teaches;
       row2.role = role;
       row2.canAddStudents = role === "admin" || Boolean(payload.canAddStudents);
       row2.canAddLessons = role === "admin" || Boolean(payload.canAddLessons);
@@ -432,8 +501,28 @@
     },
     "school/teacher_invite_link_get": (payload) => {
       const row2 = findTeacher(num(payload, "id"));
+      if (row2.archived) throw new ClientError("Сначала восстановите сотрудника из архива");
       row2.invited = true;
-      return { link: `https://secrep.ru/invite/${row2.id}${Date.now().toString(36)}` };
+      if (row2.status === "draft") row2.status = "invited";
+      return { success: true };
+    },
+    "school/teacher_accept": (payload) => {
+      const employee = findTeacher(num(payload, "id"));
+      if (employee.archived || !employee.invited) throw new ClientError("Приглашение недоступно");
+      if (employee.connected || employee.status === "waiting") return { status: employee.status ?? "active" };
+      const error = seatError(employee, employee.id);
+      employee.status = error ? "waiting" : "active";
+      employee.connected = !error;
+      return { status: employee.status, error };
+    },
+    "school/teacher_activate": (payload) => {
+      const employee = findTeacher(num(payload, "id"));
+      if (employee.archived || employee.status !== "waiting") throw new ClientError("Сотрудник не ожидает места");
+      const error = seatError(employee, employee.id);
+      if (error) throw new ClientError(error);
+      employee.status = "active";
+      employee.connected = true;
+      return { success: true };
     },
     "school/teacher_payout_add": (payload) => {
       const row2 = findTeacher(num(payload, "teacherId"));
@@ -449,13 +538,17 @@
     },
     "school/teacher_history_get": (payload) => db.history.get(num(payload, "id")) ?? [],
     "school/teacher_archive": (payload) => {
-      findTeacher(num(payload, "id")).archived = true;
+      const employee = findTeacher(num(payload, "id"));
+      protectLastAdmin(employee);
+      removeTeachingAssignments(employee.id);
+      employee.archived = true;
       return { success: true };
     },
     "school/teacher_restore": (payload) => {
       const employee = findTeacher(num(payload, "id"));
-      if (employee.archived && isTeachingEmployee(employee)) {
-        requireTeacherSeat();
+      if (employee.archived && (employee.status ?? "active") === "active") {
+        const error = seatError(employee, employee.id);
+        if (error) throw new ClientError(error);
       }
       employee.archived = false;
       return { success: true };
@@ -499,7 +592,12 @@
       return { success: true };
     },
     "school/student_archive": (payload) => {
-      findStudent(num(payload, "id")).archived = true;
+      const pupil = findStudent(num(payload, "id"));
+      for (const lesson of db.lessons.filter((entry) => entry.studentId === pupil.id && isFutureLesson(entry))) cancelLesson(lesson);
+      for (const group of db.groups.filter((entry) => !entry.archived)) {
+        for (const member of group.members.filter((entry) => entry.studentId === pupil.id)) member.inactive = true;
+      }
+      pupil.archived = true;
       return { success: true };
     },
     "school/student_restore": (payload) => {
@@ -528,12 +626,40 @@
     },
     "school/student_payment_reminder_send": (payload) => {
       const row2 = findStudent(num(payload, "studentId"));
-      if (!row2.connected) {
-        throw new ClientError(`${row2.name} пока не подключен к SecRep, напоминание не отправить`);
+      if (row2.archived || !db.school.notificationBot || !row2.hasTgBot) {
+        throw new ClientError("Для отправки нужен подключённый Telegram-бот школы и ученика");
       }
       return { success: true };
     },
-    "school/groups_get": () => db.groups.map((g) => ({ ...g, nextLessonMoment: db.lessons.filter((l) => l.groupId === g.id && !l.completed).map((l) => l.startMoment).sort()[0] ?? null })),
+    "school/group_archive": (payload) => {
+      const group = db.groups.find((entry) => entry.id === num(payload, "id"));
+      if (!group) throw new ClientError("Группа не найдена");
+      group.archived = !payload.restore;
+      if (group.archived) {
+        for (const lesson of db.lessons.filter((entry) => entry.groupId === group.id && isFutureLesson(entry))) cancelLesson(lesson);
+      }
+      return { success: true };
+    },
+    "school/lesson_reassign": (payload) => {
+      const lesson = db.lessons.find((entry) => entry.id === num(payload, "id"));
+      const employee = findTeacher(num(payload, "teacherId"));
+      if (!lesson?.needsTeacher || lesson.cancelled) throw new ClientError("Занятие уже обработано");
+      if (!isActiveTeacher(employee)) throw new ClientError("Выберите активного преподавателя");
+      if (lessonsOverlap(employee.id, new Date(lesson.startMoment), new Date(lesson.endMoment), lesson.id)) {
+        throw new ClientError("У преподавателя уже есть занятие в это время");
+      }
+      const previousTeacher = lesson.teacherId;
+      lesson.teacherId = employee.id;
+      lesson.needsTeacher = false;
+      recordSchoolNotification("Назначен новый учитель", lesson, previousTeacher);
+      return { success: true };
+    },
+    "school/student_invite_link_get": (payload) => {
+      const pupil = findStudent(num(payload, "id"));
+      if (pupil.archived) throw new ClientError("Сначала восстановите ученика");
+      return { link: `https://secrep.ru/invite/demo-student-${pupil.id}` };
+    },
+    "school/groups_get": () => db.groups.map((g) => ({ ...g, nextLessonMoment: db.lessons.filter((l) => l.groupId === g.id && isFutureLesson(l)).map((l) => l.startMoment).sort()[0] ?? null })),
     "school/lessons_get": () => db.lessons,
     "school/lesson_add": (payload) => {
       const start2 = new Date(String(payload.startMoment));
@@ -551,6 +677,9 @@
       if (!studentId && !groupId) {
         throw new ClientError("Выберите ученика или группу");
       }
+      if (!isActiveTeacher(findTeacher(teacherId2))) throw new ClientError("Выберите активного преподавателя");
+      if (studentId && findStudent(studentId).archived) throw new ClientError("Ученик в архиве");
+      if (groupId && !db.groups.some((group) => group.id === groupId && !group.archived)) throw new ClientError("Группа недоступна");
       const payType = payload.payType;
       const weeks = payload.repeatWeekly ? 9 : 1;
       const ids = [];
@@ -586,15 +715,21 @@
       if (!studentId && !groupId) {
         throw new ClientError("Выберите ученика или группу");
       }
+      if (row2.cancelled || row2.completed) throw new ClientError("Занятие сохранено в истории");
+      if (!isActiveTeacher(findTeacher(teacherId2))) throw new ClientError("Выберите активного преподавателя");
+      if (studentId && findStudent(studentId).archived) throw new ClientError("Ученик в архиве");
+      if (groupId && !db.groups.some((group) => group.id === groupId && !group.archived)) throw new ClientError("Группа недоступна");
+      if (row2.payment && studentId !== row2.studentId) throw new ClientError("У оплаченного занятия можно изменить учителя и время");
+      const previousTeacher = row2.teacherId;
+      const scheduleChanged = previousTeacher !== teacherId2 || row2.startMoment !== iso(start2) || row2.endMoment !== iso(end);
       Object.assign(row2, { teacherId: teacherId2, studentId, groupId, startMoment: iso(start2), endMoment: iso(end) });
+      if (scheduleChanged) recordSchoolNotification("Занятие изменено", row2, previousTeacher);
       return { id: row2.id };
     },
     "school/lesson_delete": (payload) => {
-      const id = num(payload, "id");
-      if (!db.lessons.some((l) => l.id === id)) {
-        throw new ClientError("Занятие не найдено");
-      }
-      db.lessons = db.lessons.filter((l) => l.id !== id);
+      const lesson = db.lessons.find((entry) => entry.id === num(payload, "id"));
+      if (!lesson) throw new ClientError("Занятие не найдено");
+      cancelLesson(lesson);
       return { success: true };
     },
     "school/lesson_note_set": (payload) => {
@@ -622,6 +757,13 @@
     "school/windows_get": () => db.windows
   };
   async function mockHandle(action, payload) {
+    if (previewTeacherId !== null) {
+      const employee = findTeacher(previewTeacherId);
+      const pupil = db.students.find((student) => student.id === Number(payload.studentId));
+      if (action !== "school/lesson_add" || !employee.canAddLessons || !isActiveTeacher(employee) || Number(payload.teacherId) !== employee.id || payload.groupId || !pupil?.teacherLinks.some((link) => link.teacherId === employee.id)) {
+        throw new ClientError("Действие недоступно в режиме учителя");
+      }
+    }
     const handler = handlers[action];
     if (!handler) {
       throw new Error(`Нет ручки ${action}`);
@@ -760,7 +902,7 @@
     return loadedData(lessonsInternal.get()) ?? [];
   }
   function nextLessonsOfTeacher(teacherId2, count) {
-    return lessonsData().filter((l) => l.teacherId === teacherId2 && !l.completed).sort((a, b) => a.startMoment.getTime() - b.startMoment.getTime()).slice(0, count);
+    return lessonsData().filter((l) => l.teacherId === teacherId2 && !l.completed && !l.cancelled && !l.needsTeacher).sort((a, b) => a.startMoment.getTime() - b.startMoment.getTime()).slice(0, count);
   }
 
   // src/api_stores/school.ts
@@ -1320,9 +1462,9 @@
     { key: "school", text: "У меня школа", image: "role_school.png" }
   ];
   var TARIFFS = [
-    { key: "start", badge: "Для начинающих", name: "Начальная школа", price: 1990, limit: 5, popular: false, features: ["до 5 учителей", "1 администратор", "разделение на роли: владелец, админ, ученик, учитель"] },
-    { key: "middle", badge: "Популярно среди школ", name: "Средняя школа", price: 4490, limit: 15, popular: true, features: ["до 15 учителей", "2 администратора", "уведомления для учеников"] },
-    { key: "high", badge: "Для профи", name: "Высшая школа", price: 6990, limit: 40, popular: false, features: ["до 40 учителей", "3 администратора", "индивидуальная поддержка"] }
+    { key: "start", badge: "Для начинающих", name: "Начальная школа", price: 1990, limit: 5, adminLimit: 1, popular: false, features: ["до 5 учителей", "1 администратор", "разделение на роли: владелец, админ, ученик, учитель"] },
+    { key: "middle", badge: "Популярно среди школ", name: "Средняя школа", price: 4490, limit: 15, adminLimit: 2, popular: true, features: ["до 15 учителей", "2 администратора", "уведомления для учеников"] },
+    { key: "high", badge: "Для профи", name: "Высшая школа", price: 6990, limit: 40, adminLimit: 3, popular: false, features: ["до 40 учителей", "3 администратора", "индивидуальная поддержка"] }
   ];
   var CODE_LENGTH = 6;
   var RESEND_SECONDS = 60;
@@ -1664,7 +1806,7 @@
     ["schedule", "Расписание"]
   ];
   function protoNav() {
-    const menu = open ? `<div class="proto-nav-menu">${ITEMS.map(([key, text]) => `<button type="button" data-click="protoNavGo" data-key="${key}">${text}</button>`).join("")}</div>` : "";
+    const menu = open ? `<div class="proto-nav-menu">${ITEMS.map(([key, text]) => `<button type="button" data-click="protoNavGo" data-key="${key}">${text}</button>`).join("")}<button type="button" data-click="openTeacherMode">Режим учителя</button></div>` : "";
     const skip = route().page === "signup" ? `<button type="button" class="proto-skip" data-click="protoSkipSignup">Пропустить регистрацию →</button>` : "";
     return `${skip}<div class="proto-nav">${menu}<button type="button" class="proto-nav-toggle" data-click="protoNavToggle">Прототип · экраны</button></div>`;
   }
@@ -1707,6 +1849,13 @@
   ];
   var SECTION_NAMES = { home: "Главная", notifications: "Уведомления", pay: "Пэй" };
   var notificationTab = "admin";
+  var schoolNotificationLog = [];
+  onClick("schoolNotificationLog", () => {
+    openPanel("notificationLog", () => ({
+      title: "Журнал уведомлений · демо",
+      body: `<div class="form-section">${schoolNotificationLog.map(({ event, names }) => `<div><h4>${esc(event)}</h4><p>${esc(names.join(", "))}</p></div>`).join("") || '<p>Здесь появятся уведомления об изменениях расписания.</p>'}</div>`
+    }));
+  });
   var notificationSettings = {
     adminTeacherJoined: true,
     adminTeacherBot: true,
@@ -1765,8 +1914,8 @@
   onClick("notificationPaymentSend", async (el) => {
     const studentId = Number(dataOf(el, "id"));
     const student2 = studentById(studentId);
-    if (!student2 || !student2.connected) {
-      showInfo("Отправка недоступна: ученик не подключён к SecRep");
+    if (!student2 || !db.school.notificationBot || !student2.hasTgBot) {
+      showInfo("Для отправки нужен подключённый Telegram-бот школы и ученика");
       return;
     }
     const { success } = await api("school/student_payment_reminder_send", { studentId });
@@ -1800,7 +1949,7 @@
     <div class="side-menu-bots"><span class="side-menu-bot telegram">${telegramPlaneSvg()}</span><span class="side-menu-bot vk">${vkLogoSvg()}</span></div>
     <button type="button" class="side-menu-row" data-click="pageStub" data-text="Раздел «Другое» как в базовом SecRep"><span>Другое</span>${chevronRightSvg()}</button>
     <div class="side-menu-label">Режим</div>
-    <div class="side-menu-row" role="button" tabindex="0" data-click="pageStub" data-text="Режим учителя собираем отдельно"><span>Учитель</span>${modernSwitcher(false)}</div>
+    <div class="side-menu-row" role="button" tabindex="0" data-click="openTeacherMode"><span>Режим учителя</span>${modernSwitcher(false)}</div>
     <div class="side-menu-label">Рабочее пространство</div>
     <button type="button" class="side-menu-workspace" data-click="pageStub" data-text="Переключатель пространств пока не нарисован"><span>${esc(schoolName)}</span>${chevronRightSvg()}</button>
   </aside>`;
@@ -1874,7 +2023,7 @@
   }
   onClick("subscriptionChoose", el => {
     const plan = TARIFFS.find(item => item.key === dataOf(el, "key"));
-    if (!plan || plan.limit < activeTeachers().length) {
+    if (!plan || (plan.limit < activeTeachers().length || plan.adminLimit < activeAdminCount())) {
       showInfo("На этом тарифе недостаточно мест для преподавателей школы"); return;
     }
     selectedSchoolPlan = plan;
@@ -1886,7 +2035,7 @@
     const failed = subscriptionPaymentState === "failed";
     const pending = subscriptionPaymentState === "pending";
     return { title: "Оплата подписки школы", narrow: true,
-      body: `<div class="account-detail-list"><p class="subscription-demo-note">Демонстрационная оплата — деньги не списываются</p><h2>${esc(plan.name)}</h2><p>Школа: ${esc(schoolData()?.name ?? "")}</p><div class="subscription-summary-line"><span>Период</span><strong>1 месяц</strong></div><div class="subscription-summary-line"><span>К оплате</span><strong>${moneyToString(plan.price)}</strong></div><p>До ${plan.limit} преподавателей</p><p class="form-hint">Цены и лимиты демонстрационные. Автопродление не подключено.</p>${pending ? `<p role="status">Ожидаем подтверждения оплаты. Текущий тариф продолжает действовать.</p>` : failed ? `<p role="alert" class="subscription-error">Оплата не прошла. Текущий тариф сохранён. Можно повторить попытку.</p>` : `<p>Новый тариф будет применён только после подтверждения оплаты.</p>`}</div>`,
+      body: `<div class="account-detail-list"><p class="subscription-demo-note">Демонстрационная оплата — деньги не списываются</p><h2>${esc(plan.name)}</h2><p>Школа: ${esc(schoolData()?.name ?? "")}</p><div class="subscription-summary-line"><span>Период</span><strong>1 месяц</strong></div><div class="subscription-summary-line"><span>К оплате</span><strong>${moneyToString(plan.price)}</strong></div><p>Места для учителей — ${plan.limit}</p><p>Места для администраторов — ${plan.adminLimit}</p><p class="form-hint">Цены и лимиты демонстрационные. Автопродление не подключено.</p>${pending ? `<p role="status">Ожидаем подтверждения оплаты. Текущий тариф продолжает действовать.</p>` : failed ? `<p role="alert" class="subscription-error">Оплата не прошла. Текущий тариф сохранён. Можно повторить попытку.</p>` : `<p>Новый тариф будет применён только после подтверждения оплаты.</p>`}</div>`,
       foot: pending ? `${kitButtonDarkViolet({ text: "Подтвердить демооплату", click: "subscriptionPaid", full: true })}${kitButtonWhite({ text: "Показать ошибку оплаты", click: "subscriptionFail", full: true })}${kitButtonWhite({ text: "Отменить", click: "panelClose", full: true })}` : `${kitButtonDarkViolet({ text: failed ? "Повторить демооплату" : "Перейти к демооплате", click: "subscriptionPay", full: true })}${kitButtonWhite({ text: "Отменить", click: "panelClose", full: true })}` };
   }
   onClick("subscriptionPay", () => { subscriptionPaymentState = "pending"; requestRender(); });
@@ -1894,7 +2043,7 @@
   onClick("subscriptionPaid", async () => {
     if (subscriptionPaymentState !== "pending" || !selectedSchoolPlan) return;
     const plan = selectedSchoolPlan;
-    if (activeTeachers().length > plan.limit) { showInfo("Недостаточно мест на выбранном тарифе"); return; }
+    if (activeTeachers().length > plan.limit || activeAdminCount() > plan.adminLimit) { showInfo("Недостаточно мест на выбранном тарифе"); return; }
     subscriptionPaymentState = "paid";
     db.school.tariffName = plan.name;
     db.school.teachersLimit = plan.limit;
@@ -1907,11 +2056,11 @@
     const currentPlan = TARIFFS.find(plan => plan.name === schoolData()?.tariffName) ?? TARIFFS[0];
     const occupied = activeTeachers().length;
     return page({ title: "Управление подпиской", headerHeading: false, mainLabel: "Управление подпиской", hideBottomMenu: true,
-      content: `<div class="subscription-page"><header class="subscription-heading"><h1>Подписка школы</h1><p>${esc(schoolData()?.name ?? "")}</p></header><section class="subscription-current" aria-label="Текущая подписка"><div><span class="subscription-current-label">Текущий тариф</span><h2>${esc(currentPlan.name)}</h2><p>${occupied} из ${schoolData()?.teachersLimit ?? currentPlan.limit} мест для преподавателей занято</p></div><div><strong>${moneyToString(currentPlan.price)} / месяц</strong><p>Демонстрационная подписка</p></div></section><p class="subscription-demo-note">Цены, лимиты и условия на этой странице демонстрационные и требуют согласования. Личная подписка SecRep учитывается отдельно.</p><section class="subscription-plans" aria-label="Школьные тарифы">${TARIFFS.map(plan => {
+      content: `<div class="subscription-page"><header class="subscription-heading"><h1>Подписка школы</h1><p>${esc(schoolData()?.name ?? "")}</p></header><section class="subscription-current" aria-label="Текущая подписка"><div><span class="subscription-current-label">Текущий тариф</span><h2>${esc(currentPlan.name)}</h2><p>${occupied} из ${schoolData()?.teachersLimit ?? currentPlan.limit} мест для преподавателей занято</p><p>${activeAdminCount()} из ${currentPlan.adminLimit} мест для администраторов занято</p></div><div><strong>${moneyToString(currentPlan.price)} / месяц</strong><p>Демонстрационная подписка</p></div></section><p class="subscription-demo-note">Цены, лимиты и условия на этой странице демонстрационные и требуют согласования. Личная подписка SecRep учитывается отдельно.</p><section class="subscription-plans" aria-label="Школьные тарифы">${TARIFFS.map(plan => {
         const current = plan.key === currentPlan.key;
-        const tooSmall = plan.limit < occupied;
-        return `<article class="subscription-plan ${current ? "current" : ""}"><div class="subscription-plan-label">${current ? "Ваш текущий тариф" : "Для школы"}</div><div class="subscription-plan-head"><h2>${esc(plan.name)}</h2><p class="subscription-price">${moneyToString(plan.price)}</p><p>за 1 месяц</p><p>До ${plan.limit} преподавателей</p><p class="form-hint">Демонстрационный лимит</p>${current ? kitButtonWhite({ text: "Текущий тариф", disabled: true, full: true }) : kitButtonDarkViolet({ text: tooSmall ? "Недостаточно мест" : "Выбрать тариф", click: "subscriptionChoose", data: { key: plan.key }, disabled: tooSmall, full: true })}${tooSmall ? `<p class="form-hint">В школе ${occupied} преподавателей — нужен тариф с большим лимитом.</p>` : ""}</div><div class="subscription-plan-features"><h3>Для работы школы</h3><ul>${schoolPlanFeatures().map(text => `<li>${chevronRightSvg({ size: 20 })}<span>${text}</span></li>`).join("")}</ul></div></article>`;
-      }).join("")}</section><section class="subscription-comparison"><h2>В чём разница тарифов?</h2><p>В этом прототипе тарифы различаются демонстрационным лимитом преподавателей. Функциональные ограничения школьных тарифов ещё не утверждены.</p><div class="subscription-compare-grid">${TARIFFS.map(plan => `<div><strong>${esc(plan.name)}</strong><span>До ${plan.limit} преподавателей</span></div>`).join("")}</div></section></div>` });
+        const tooSmall = plan.limit < occupied || plan.adminLimit < activeAdminCount();
+        return `<article class="subscription-plan ${current ? "current" : ""}"><div class="subscription-plan-label">${current ? "Ваш текущий тариф" : "Для школы"}</div><div class="subscription-plan-head"><h2>${esc(plan.name)}</h2><p class="subscription-price">${moneyToString(plan.price)}</p><p>за 1 месяц</p><p>Места для учителей — ${plan.limit}</p><p>Места для администраторов — ${plan.adminLimit}</p><p class="form-hint">Демонстрационный лимит</p>${current ? kitButtonWhite({ text: "Текущий тариф", disabled: true, full: true }) : kitButtonDarkViolet({ text: tooSmall ? "Недостаточно мест" : "Выбрать тариф", click: "subscriptionChoose", data: { key: plan.key }, disabled: tooSmall, full: true })}${tooSmall ? `<p class="form-hint">Текущая команда превышает лимит этого тарифа.</p>` : ""}</div><div class="subscription-plan-features"><h3>Для работы школы</h3><ul>${schoolPlanFeatures().map(text => `<li>${chevronRightSvg({ size: 20 })}<span>${text}</span></li>`).join("")}</ul></div></article>`;
+      }).join("")}</section><section class="subscription-comparison"><h2>В чём разница тарифов?</h2><p>У каждого тарифа свои лимиты учителей и администраторов. Совмещение занимает место в каждом лимите.</p><div class="subscription-compare-grid">${TARIFFS.map(plan => `<div><strong>${esc(plan.name)}</strong><span>Учителей — ${plan.limit}</span><span>Администраторов — ${plan.adminLimit}</span></div>`).join("")}</div></section></div>` });
   }
 
   // src/pages/staff/common/teacherForm.ts
@@ -1981,9 +2130,18 @@
     return `<div class="form-section">
     <div class="form-access-row"><div><div class="form-label-strong">Уровень доступа</div><div class="form-hint">${hint}</div></div>
       <button type="button" class="select-button" data-click="teacherRoleToggle"><span>${esc(roleText)}</span>${chevronRightSvg({ size: 24 })}</button></div>
-    ${draft7.role === "teacher" ? teacherPermissionRows(draft7) : ""}
+    ${draft7.role === "teacher" ? teacherPermissionRows(draft7) : notificationStyleSwitch("Также ведёт занятия", draft7.teaches, "teacherEditTeaching")}
+    ${draft7.role === "admin" && !draft7.teaches && draft7.futureCount ? `<p class="form-hint" role="status">Уроков для переназначения после сохранения — ${draft7.futureCount}.</p>` : ""}
   </div>`;
   }
+  function notificationStyleSwitch(label, checked, click) {
+    return `<button type="button" class="notification-toggle-row" aria-pressed="${Boolean(checked)}" data-click="${click}"><span>${label}</span>${modernSwitcher(checked)}</button>`;
+  }
+  onClick("teacherEditTeaching", () => {
+    if (activeAccess?.role !== "admin") return;
+    activeAccess.teaches = !activeAccess.teaches;
+    requestRender();
+  });
   function teacherPermissionRows(access) {
     return switcherRow({ click: "teacherAccessToggle", data: { key: "canAddStudents" }, content: '<span class="form-label-strong">Разрешить учителю добавлять учеников</span>', control: modernSwitcher(access.canAddStudents) })
       + switcherRow({ click: "teacherAccessToggle", data: { key: "canAddLessons" }, content: '<span class="form-label-strong">Разрешить учителю добавлять уроки</span>', control: modernSwitcher(access.canAddLessons) });
@@ -1996,28 +2154,49 @@
     return validCost && Number(draft7.rateMinutes || 60) > 0 && draft7.currencyCode.trim().length > 0 && Number(draft7.commissionValue || 0) >= 0;
   }
   onClick("teacherInvite", async (el) => {
-    const { success, resp } = await api("school/teacher_invite_link_get", { id: Number(dataOf(el, "id")) });
-    if (!success) {
-      return;
-    }
-    try {
-      await navigator.clipboard.writeText(resp.link);
-    } catch {
-    }
-    showSuccess(`Ссылка-приглашение скопирована: ${resp.link}`);
+    const id = Number(dataOf(el, "id"));
+    const { success } = await api("school/teacher_invite_link_get", { id });
+    if (!success) return;
     await loadTeachers();
+    openPanel(`employeeInvite:${id}`, () => ({
+      title: "Приглашение в школу",
+      body: `<div class="form-section"><h4>${esc(teacherById(id)?.name ?? "")}</h4><p>Проверьте, что увидит сотрудник после принятия приглашения.</p><p class="form-hint">Демонстрация приглашения в этой вкладке.</p></div>`,
+      foot: kitButtonBlack({ text: "Принять приглашение в демо", click: "teacherAccept", data: { id }, full: true })
+    }));
   });
-  function teacherStatusLine(teacher2) {
-    if (teacher2.connected) {
-      return `<div class="status-connected">Подключен к${NBSP}SecRep</div>`;
+  onClick("teacherAccept", async (el) => {
+    const id = Number(dataOf(el, "id"));
+    const { success, resp } = await api("school/teacher_accept", { id });
+    if (!success) return;
+    await loadTeachers();
+    const waiting = resp.status === "waiting";
+    replacePanel(`employeeInviteResult:${id}`, () => ({
+      title: waiting ? "В школе пока нет свободных мест" : "Доступ к школе открыт",
+      body: `<div class="form-section"><p>${waiting ? "Ваше приглашение принято. Администратор откроет доступ, когда освободится место. Повторно принимать приглашение не нужно." : "Приглашение принято. Школа доступна в рабочих пространствах."}</p>${resp.error ? `<p class="form-hint">${esc(resp.error)}</p>` : ""}</div>`,
+      foot: kitButtonBlack({ text: "Готово", click: "panelClose", full: true })
+    }));
+  });
+  onClick("teacherActivate", async (el) => {
+    const { success } = await api("school/teacher_activate", { id: Number(dataOf(el, "id")) });
+    if (!success) return;
+    await loadTeachers();
+    showSuccess("Доступ к школе открыт");
+  });
+  function teacherStatusLine(employee) {
+    if (employee.archived) return '<div class="status-connected">В архиве</div>';
+    if (employee.status === "waiting") {
+      return `<div class="status-connected">Ожидает места <button type="button" class="status-invite" data-click="teacherActivate" data-id="${employee.id}">Активировать</button></div>`;
     }
-    if (teacher2.invited) {
-      return `<div class="status-connected">Приглашен <button type="button" class="status-invite" data-click="teacherInvite" data-id="${teacher2.id}">скопировать ссылку</button></div>`;
-    }
-    return `<button type="button" class="status-invite" data-click="teacherInvite" data-id="${teacher2.id}">Пригласить в${NBSP}SecRep</button>`;
+    if (employee.connected) return `<div class="status-connected">Активен · Telegram ${employee.hasTgBot ? "подключён" : "не подключён"}</div>`;
+    const active = isActiveEmployee(employee);
+    const label = employee.invited ? "Открыть приглашение" : "Пригласить в SecRep";
+    return `<div class="status-connected">${active ? "Активен · SecRep не подключён" : employee.invited ? "Приглашён" : "Не приглашён"} <button type="button" class="status-invite" data-click="teacherInvite" data-id="${employee.id}">${label}</button></div>`;
+  }
+  function employeeRoleTags(employee) {
+    return roleTag(employee.role) + (employee.role === "admin" && isTeachingEmployee(employee) ? roleTag("teacher") : "");
   }
   function roleTag(role) {
-    return `<span class="role-tag ${role}">${role === "admin" ? "Админ" : "Учитель"}</span>`;
+    return `<span class="role-tag ${role}">${role === "admin" ? "Администратор" : "Учитель"}</span>`;
   }
 
   // src/pages/staff/AddTeacherPanel.ts
@@ -2048,7 +2227,7 @@
     if (!isTeachingEmployee(employee.access)) {
       return true;
     }
-    return seatsLeft() > 0 && isRateDraftValid(employee.rate, true);
+    return isRateDraftValid(employee.rate, true);
   }
   onClick("addEmployeeRole", (el) => {
     if (!draft || draft.teacherOnly) {
@@ -2125,7 +2304,7 @@
         ${tabs([{ key: "teacher", text: "Учитель" }, { key: "admin", text: "Администратор" }], current3.access.role, "addEmployeeRole")}
         ${isAdmin ? switcherRow({ click: "addEmployeeTeachingToggle", content: "Также ведёт занятия", control: modernSwitcher(teaches) }) : ""}
       </div>`}
-      ${teaches && seatsLeft() <= 0 ? '<div class="form-hint" role="status">На тарифе не осталось мест для учителей.</div>' : ""}
+      ${seatError(current3.access) ? `<div class="form-hint" role="status">${esc(seatError(current3.access))}. Карточку можно создать. Доступ откроется после принятия приглашения и освобождения места.</div>` : ""}
       ${teaches ? rateBlock(current3.rate, "", true) : ""}
       ${isAdmin ? "" : `<div class="form-section"><h4>Права учителя</h4>${teacherPermissionRows(current3.access)}</div>`}
       <div class="form-section">
@@ -2431,7 +2610,7 @@
       const active = studentsData().filter((s) => !s.archived && match(s.name));
       const mine = active.filter((s) => s.teacherLinks.some((l) => l.teacherId === teacherId));
       const others = active.filter((s) => !s.teacherLinks.some((l) => l.teacherId === teacherId));
-      const groups2 = groupsData().filter((g) => g.teacherId === teacherId && match(g.name));
+      const groups2 = groupsData().filter((g) => !g.archived && g.teacherId === teacherId && match(g.name));
       return {
         title: "Выбрать ученика",
         narrow: true,
@@ -2594,9 +2773,9 @@
     if (!success) {
       return;
     }
-    await loadLessons();
+    await Promise.all([loadLessons(), loadStudents(), loadGroups()]);
     closeAllPanels();
-    showSuccess("Занятие удалено");
+    showSuccess("Занятие отменено");
   });
   function pad2(value) {
     return String(value).padStart(2, "0");
@@ -2652,8 +2831,8 @@
   }
   function groupDebtors() {
     const result = [];
-    groupsData().forEach((group) => {
-      group.members.forEach((member) => {
+    groupsData().filter((group) => !group.archived).forEach((group) => {
+      group.members.filter((member) => !member.inactive).forEach((member) => {
         const student2 = studentById(member.studentId);
         if (student2 && !student2.archived && member.lessonsBalance < 0) {
           result.push({ student: student2, groupName: group.name, lessons: -member.lessonsBalance });
@@ -2669,7 +2848,7 @@
     });
   }
   function studentsWithoutTeacher() {
-    const inGroups = new Set(groupsData().flatMap((g) => g.members.map((m) => m.studentId)));
+    const inGroups = new Set(groupsData().filter((group) => !group.archived).flatMap((g) => g.members.filter((m) => !m.inactive).map((m) => m.studentId)));
     return activeStudents().filter((s) => s.teacherLinks.length === 0 && !inGroups.has(s.id));
   }
   function teachersToPay() {
@@ -2685,7 +2864,7 @@
     return lesson.studentId !== null ? studentById(lesson.studentId)?.name ?? "" : "";
   }
   function todayLessons() {
-    const all = lessonsData().filter((l) => sameDay(l.startMoment, DEMO_TODAY)).sort((a, b) => a.startMoment.getTime() - b.startMoment.getTime());
+    const all = lessonsData().filter((l) => !l.cancelled && !l.needsTeacher && sameDay(l.startMoment, DEMO_TODAY)).sort((a, b) => a.startMoment.getTime() - b.startMoment.getTime());
     return {
       all,
       running: all.filter((l) => l.startMoment <= DEMO_NOW && l.endMoment > DEMO_NOW),
@@ -2825,7 +3004,11 @@
     goTo({ page: "staff", view: "list" });
   });
   onClick("homeRemindAll", async () => {
-    const connected = moneyDebtors().filter((d) => d.student.connected);
+    if (!db.school.notificationBot) {
+      showInfo("Подключите Telegram-бота школы в «Уведомлениях»");
+      return;
+    }
+    const connected = moneyDebtors().filter((d) => d.student.hasTgBot);
     if (connected.length === 0) {
       showInfo(`Должники пока не${NBSP}подключены к${NBSP}SecRep, напоминание отправить некому`);
       return;
@@ -2854,6 +3037,10 @@
   });
   function attentionItems() {
     const items = [];
+    const unassigned = lessonsData().filter((lesson) => lesson.needsTeacher);
+    if (unassigned.length) {
+      items.push({ value: String(unassigned.length), title: "Требуется назначить учителя", hint: "Будущие занятия в расписании", action: "Открыть список", click: "reviewUnassigned" });
+    }
     const debtors2 = moneyDebtors();
     const inGroups = groupDebtors();
     if (debtors2.length > 0 || inGroups.length > 0) {
@@ -3020,6 +3207,11 @@
       + notificationSection("Изменения расписания", notificationRow(`${recipient}Rescheduled`, "Сообщать о переносе занятия") + notificationRow(`${recipient}Cancelled`, "Сообщать об отмене занятия"));
     return `${notificationColumnHeader(title, description)}${notificationSettingsCard(`<div class="notification-settings-stack">${rows}<p class="form-hint">Для индивидуальных и групповых занятий. Сообщения доступны при подключённом канале SecRep.</p></div>`, teacher2 ? "teacher" : "student")}`;
   }
+  onClick("schoolConnectNotificationBot", () => {
+    db.school.notificationBot = true;
+    requestRender();
+    showSuccess("Telegram-бот подключён в демо");
+  });
   function notificationsPage() {
     return page({
       activeMenu: "notifications",
@@ -3029,6 +3221,11 @@
       mainLabel: "Уведомления",
       content: `<div class="notification-page">
         ${notificationActions()}
+        <div class="form-section notification-settings-stack">
+          <h4>Настройки уведомлений школы · Telegram</h4>
+          <p class="form-hint">${db.school.notificationBot ? "Канал школы подключён в демо. Сообщения получат участники с подключённым ботом." : "Канал школы пока не подключён. Настройки можно выбрать заранее."}</p>
+          ${db.school.notificationBot ? kitButtonWhite({ text: "Журнал уведомлений", click: "schoolNotificationLog" }) : kitButtonWhite({ text: "Подключить бота в демо", click: "schoolConnectNotificationBot" })}
+        </div>
         <div class="notification-mobile-view">
           ${tabs([{ key: "admin", text: "Администраторам" }, { key: "teacher", text: "Преподавателям" }, { key: "students", text: "Ученикам" }], notificationTab, "notificationTab")}
           <div class="notification-mobile-content">${notificationTab === "admin" ? schoolAdminNotifications() : schoolNotificationColumn(notificationTab === "students" ? "student" : "teacher")}</div>
@@ -3297,7 +3494,7 @@
   }
   function lessonActive(lesson) {
     const ids = scheduleTeacherIds();
-    if (ids.length > 0 && !ids.includes(lesson.teacherId)) {
+    if (!lesson.needsTeacher && ids.length > 0 && !ids.includes(lesson.teacherId)) {
       return false;
     }
     return !scheduleDebtorsOnly() || isDebtorLesson(lesson);
@@ -3312,17 +3509,17 @@
     const state2 = scheduleState();
     const editing = state2.editTeacherId !== null;
     if (state2.mode === "lessons") {
-      return lessonsData().filter((l) => sameDay(l.startMoment, day)).map((lesson) => {
+      return lessonsData().filter((l) => !l.cancelled && sameDay(l.startMoment, day)).map((lesson) => {
         const teacher2 = teacherById(lesson.teacherId);
         const color = teacher2?.colorId ?? "blue";
         const muted = !lessonActive(lesson);
-        const name = teacher2?.name ?? "";
+        const name = lesson.needsTeacher ? "Требуется назначить учителя" : teacher2?.name ?? "";
         const who = whoName(lesson);
         return {
           start: hoursOfDay(lesson.startMoment),
           duration: minutesBetween(lesson.startMoment, lesson.endMoment) / 60,
           item: {
-            html: (style, narrow) => `<button type="button" class="cal-event lesson-${color} ${muted ? "muted" : ""} ${narrow ? "narrow" : ""}" style="${style}" data-click="scheduleLesson" data-id="${lesson.id}" title="${esc(name)} · ${esc(who)}">${narrow ? esc(initials(name)) : `<span>${esc(name)}</span><span class="cal-event-who">${esc(who)}</span>`}</button>`
+            html: (style, narrow) => `<button type="button" class="cal-event lesson-${color} ${muted ? "muted" : ""} ${narrow ? "narrow" : ""}" style="${style}" data-click="${lesson.needsTeacher ? "resolveLesson" : "scheduleLesson"}" data-id="${lesson.id}" title="${esc(name)} · ${esc(who)}">${narrow ? esc(initials(name)) : `<span>${esc(name)}</span><span class="cal-event-who">${esc(who)}</span>`}</button>`
           }
         };
       });
@@ -3351,7 +3548,22 @@
   function dayColumn(day) {
     const editing = scheduleState().editTeacherId !== null;
     const hours = HOUR_TO - HOUR_FROM;
-    const events = layoutDay(dayEvents(day)).map((placed) => placed.item.html(eventStyle(placed.start, placed.duration, placed.lane, placed.lanes), placed.lanes >= 3 || !isTablet())).join("");
+    const schedule = scheduleState().mode === "lessons";
+    const dense = denseScheduleDemo && schedule && sameDay(day, weekStart());
+    const demoEntries = dense ? [{ start: 10, duration: 1, item: { html: (style) => `<button type="button" class="cal-event lesson-blue" style="${style}" data-click="scheduleDenseList">15 занятий</button>` } }] : [];
+    const entries = layoutDay(demoEntries.concat(dayEvents(day)));
+    const overflow = new Map();
+    const visible = entries.filter((placed) => {
+      if (!schedule || placed.lanes <= 3 || placed.lane < 2) return true;
+      const slot = Math.floor(placed.start);
+      overflow.set(slot, (overflow.get(slot) ?? 0) + 1);
+      return false;
+    });
+    const extra = Array.from(overflow, ([hour, count]) => `<button type="button" class="cal-event lesson-blue" style="${eventStyle(hour, 1, 2, 3)}" data-click="scheduleTimeList" data-day="${day.getTime()}" data-start="${hour}" data-end="${hour + 1}">Ещё ${count}</button>`).join("");
+    const events = visible.map((placed) => {
+      const lanes = schedule ? Math.min(placed.lanes, 3) : placed.lanes;
+      return placed.item.html(eventStyle(placed.start, placed.duration, placed.lane, lanes), lanes >= 3 || !isTablet());
+    }).join("") + extra;
     const slots = editing ? Array.from({ length: hours }, (_, k) => `<button type="button" class="cal-slot" style="top:${k * ROW_HEIGHT + 2}px;height:${ROW_HEIGHT - 4}px" data-click="scheduleSlot" data-day="${day.getTime()}" data-hour="${HOUR_FROM + k}" aria-label="Добавить окно"></button>`).join("") : "";
     const lines = Array.from({ length: hours + 1 }, (_, k) => `<div class="cal-line" style="top:${k * ROW_HEIGHT}px"></div>`).join("");
     return `<div class="cal-column" style="height:${hours * ROW_HEIGHT}px">${lines}${slots}${events}</div>`;
@@ -3390,7 +3602,7 @@
     return `<div class="schedule-views">
     ${kitIconButton({ icon: calendarGridSvg(), click: "pageStub", data: { text: `Вид «месяц» пока не${NBSP}нарисован` }, naked: true, title: "Месяц" })}
     <span class="schedule-views-active">${calendarSvg()}</span>
-    ${kitIconButton({ icon: calendarDaySvg(), click: "pageStub", data: { text: `Вид «день» пока не${NBSP}нарисован` }, naked: true, title: "День" })}
+    ${kitIconButton({ icon: calendarDaySvg(), click: "scheduleDisplay", data: { key: "day" }, naked: true, title: "День" })}
   </div>`;
   }
   function weekNav() {
@@ -3426,11 +3638,93 @@
       <div class="schedule-toolbar-row">${modeSelect()}${kitIconButton({ icon: funnelSvg(), click: "scheduleFilters", title: "Фильтры" })}</div>
     </div>`;
   }
+  function scheduleLessonList(entries) {
+    return entries.length ? entries.map((lesson) => `<button type="button" class="notification-toggle-row" data-click="${lesson.needsTeacher ? "resolveLesson" : "scheduleLesson"}" data-id="${lesson.id}"><span>${dateTimeShort(lesson.startMoment)} · ${esc(whoName(lesson))}</span><span>${esc(lesson.needsTeacher ? "Требуется назначить учителя" : teacherById(lesson.teacherId)?.name ?? "")}</span></button>`).join("") : '<p class="form-hint">Занятий нет</p>';
+  }
+  onClick("reviewUnassigned", () => {
+    openPanel("unassignedLessons", () => ({
+      title: "Требуется назначить учителя",
+      body: `<div class="form-section">${scheduleLessonList(lessonsData().filter((lesson) => lesson.needsTeacher))}</div>`
+    }));
+  });
+  onClick("resolveLesson", (el) => {
+    const id = Number(dataOf(el, "id"));
+    openPanel(`resolveLesson:${id}`, () => {
+      const lesson = lessonsData().find((entry) => entry.id === id);
+      return {
+        title: "Назначить учителя",
+        body: `<div class="form-section"><h4>${esc(whoName(lesson))} · ${dateTimeShort(lesson.startMoment)}</h4><p>Стоимость и оплата занятия сохранятся при назначении.</p>${activeTeachers().map((employee) => kitButtonWhite({ text: employee.name, click: "resolveLessonSave", data: { id, teacher: employee.id }, full: true })).join("")}</div>`,
+        foot: kitButtonSecondaryAlert({ text: "Отменить занятие", click: "resolveLessonCancel", data: { id }, full: true })
+      };
+    });
+  });
+  onClick("resolveLessonSave", async (el) => {
+    const { success } = await api("school/lesson_reassign", { id: Number(dataOf(el, "id")), teacherId: Number(dataOf(el, "teacher")) });
+    if (!success) return;
+    await Promise.all([loadLessons(), loadGroups()]);
+    closeTopPanel();
+    showSuccess("Учитель назначен. Оплата сохранена");
+  });
+  onClick("resolveLessonCancel", (el) => {
+    const id = Number(dataOf(el, "id"));
+    openPanel(`lessonCancel:${id}`, () => ({
+      title: "Отменить занятие?",
+      body: '<p>Занятие останется в истории. Если оплата уже списана, она вернётся на баланс или в абонемент.</p>',
+      foot: `${kitButtonPrimaryAlert({ text: "Подтвердить отмену", click: "resolveLessonCancelConfirm", data: { id }, secure: true, full: true })}${kitButtonWhite({ text: "Назад", click: "panelClose", full: true })}`
+    }));
+  });
+  onClick("resolveLessonCancelConfirm", async (el) => {
+    const { success } = await api("school/lesson_delete", { id: Number(dataOf(el, "id")) });
+    if (!success) return;
+    await Promise.all([loadLessons(), loadGroups(), loadStudents()]);
+    closeTopPanel();
+    closeTopPanel();
+    showSuccess("Занятие отменено");
+  });
+  var denseScheduleDemo = false;
+  onClick("scheduleDenseDemo", () => {
+    denseScheduleDemo = !denseScheduleDemo;
+    scheduleDayIndex = 0;
+    requestRender();
+  });
+  onClick("scheduleDenseList", () => {
+    openPanel("denseSchedule", () => ({
+      title: "15 параллельных занятий",
+      body: `<div class="form-section"><p>10:00–11:00 · ${dateFull(weekStart())}</p>${Array.from({ length: 15 }, (_, index) => {
+        const number = String(index + 1).padStart(2, "0");
+        return `<div class="notification-toggle-row"><strong>Преподаватель ${number}</strong><span>Ученик ${number}</span></div>`;
+      }).join("")}</div>`
+    }));
+  });
+  var scheduleListMode = null;
+  var scheduleDayIndex = (DEMO_TODAY.getDay() + 6) % 7;
+  onClick("scheduleDisplay", (el) => {
+    scheduleListMode = dataOf(el, "key") === "day";
+    requestRender();
+  });
+  onClick("scheduleDayChoice", (el) => {
+    scheduleDayIndex = Number(dataOf(el, "key"));
+    requestRender();
+  });
+  onClick("scheduleTimeList", (el) => {
+    const day = new Date(Number(dataOf(el, "day")));
+    const start = Number(dataOf(el, "start"));
+    const end = Number(dataOf(el, "end"));
+    openPanel("scheduleTimeList", () => ({
+      title: "Занятия в это время",
+      body: `<div class="form-section">${scheduleLessonList(lessonsData().filter((lesson) => !lesson.cancelled && lessonActive(lesson) && sameDay(lesson.startMoment, day) && hoursOfDay(lesson.startMoment) < end && hoursOfDay(lesson.endMoment) > start))}</div>`
+    }));
+  });
+  function dayAgenda() {
+    const days = Array.from({ length: 7 }, (_, index) => addDays(weekStart(), index));
+    const entries = lessonsData().filter((lesson) => !lesson.cancelled && lessonActive(lesson) && sameDay(lesson.startMoment, days[scheduleDayIndex])).sort((left, right) => left.startMoment - right.startMoment);
+    return `<div class="form-section">${tabs(days.map((day, index) => ({ key: String(index), text: WEEK_DAYS[index] })), String(scheduleDayIndex), "scheduleDayChoice", { stretch: true })}${denseScheduleDemo && scheduleDayIndex === 0 ? kitButtonWhite({ text: "10:00 · 15 параллельных занятий", click: "scheduleDenseList" }) : ""}${scheduleLessonList(entries)}</div>`;
+  }
   function schedulePage() {
     return page({
       activeMenu: "schedule",
       title: "Расписание",
-      content: `<div class="schedule">${toolbar()}${chips()}${calendar()}</div>`
+      content: `<div class="schedule">${toolbar()}${chips()}${scheduleState().mode === "lessons" ? `<div class="form-section">${lessonsData().some((lesson) => lesson.needsTeacher) ? kitButtonWhite({ text: "Требуется назначить учителя", click: "reviewUnassigned" }) : ""}${kitButtonLink({ text: denseScheduleDemo ? "Вернуться к обычной нагрузке" : "Демо · 15 преподавателей", click: "scheduleDenseDemo" })}${tabs([{ key: "day", text: "День" }, { key: "week", text: "Неделя" }], (scheduleListMode ?? !isTablet()) ? "day" : "week", "scheduleDisplay")}${(scheduleListMode ?? !isTablet()) ? dayAgenda() : calendar()}</div>` : calendar()}</div>`
     });
   }
 
@@ -3456,7 +3750,9 @@
     }
   });
   onClick("studentInvite", async (el) => {
-    const link = `https://secrep.ru/invite/student/${dataOf(el, "id")}`;
+    const { success, resp } = await api("school/student_invite_link_get", { id: Number(dataOf(el, "id")) });
+    if (!success) return;
+    const link = resp.link;
     try {
       await navigator.clipboard.writeText(link);
     } catch {
@@ -3464,8 +3760,9 @@
     showSuccess(`Ссылка-приглашение скопирована: ${link}`);
   });
   function studentStatusLine(student2) {
+    if (student2.archived) return '<div class="status-connected">В архиве</div>';
     if (student2.connected) {
-      return `<div class="status-connected">Подключен к${NBSP}SecRep</div>`;
+      return `<div class="status-connected">Telegram ${student2.hasTgBot ? "подключён" : "не подключён"}</div>`;
     }
     return `<button type="button" class="status-invite" data-click="studentInvite" data-id="${student2.id}">Пригласить в${NBSP}SecRep</button>`;
   }
@@ -3532,6 +3829,25 @@
     </div>
   </div>`;
   }
+  onClick("groupArchiveAsk", (el) => {
+    const group = groupById(Number(dataOf(el, "id")));
+    if (!group) return;
+    const future = lessonsData().filter((lesson) => lesson.groupId === group.id && isFutureLesson(lesson)).length;
+    const title = group.archived ? "Восстановить группу?" : "Отправить группу в архив?";
+    openPanel(`archiveGroup:${group.id}`, () => ({
+      title,
+      body: `<div class="form-section"><h4>${esc(group.name)}</h4><p>${group.archived ? "Группа вернётся в активные. Новые занятия можно запланировать в расписании." : `Будущих занятий для отмены — ${future}. Состав, история и остатки сохранятся. Ученики останутся активными.`}</p></div>`,
+      foot: `${kitButtonBlack({ text: group.archived ? "Восстановить" : "Отправить в архив", click: "groupArchiveSave", data: { id: group.id, restore: group.archived ? 1 : 0 }, secure: true, full: true })}${kitButtonWhite({ text: "Отменить", click: "panelClose", full: true })}`
+    }));
+  });
+  onClick("groupArchiveSave", async (el) => {
+    const restore = dataOf(el, "restore") === "1";
+    const { success } = await api("school/group_archive", { id: Number(dataOf(el, "id")), restore });
+    if (!success) return;
+    await Promise.all([loadGroups(), loadLessons(), loadStudents()]);
+    closeTopPanel();
+    showSuccess(restore ? "Группа восстановлена" : "Группа отправлена в архив");
+  });
   function groupCard(group, options = {}) {
     const opened = openedGroups.has(group.id);
     const names = group.members.map((m) => studentById(m.studentId)?.name).filter((n) => Boolean(n));
@@ -3548,7 +3864,8 @@
       <span class="group-card-chevron">${opened ? chevronDownSvg() : chevronRightSvg()}</span>
     </div>
     ${opened ? `<div class="group-card-body">
-          <div class="group-card-grid">${group.members.map((m) => memberCard(m.studentId, m.lessonsBalance)).join("")}</div>
+          <div class="group-card-grid">${group.members.filter((member) => group.archived || archivedShown.has(group.id) || !member.inactive).map((m) => memberCard(m.studentId, m.lessonsBalance)).join("")}</div>
+          ${kitButtonWhite({ text: group.archived ? "Восстановить группу" : "Отправить группу в архив", click: "groupArchiveAsk", data: { id: group.id } })}
           <div class="group-card-archived">${switcherRow({ click: "groupArchivedToggle", data: { id: group.id }, content: "Показать архивных", control: modernSwitcher(archivedShown.has(group.id)) })}</div>
         </div>` : ""}
   </div>`;
@@ -3791,14 +4108,25 @@
     if (!infoDraft) {
       return;
     }
-    const { success } = await api("school/teacher_edit", { id: Number(dataOf(el, "id")), name: infoDraft.name, phone: infoDraft.phone, telegram: infoDraft.telegram, source: infoDraft.source, comment: infoDraft.comment, role: infoDraft.access.role, canAddStudents: infoDraft.access.canAddStudents, canAddLessons: infoDraft.access.canAddLessons });
+    const { success } = await api("school/teacher_edit", { id: Number(dataOf(el, "id")), name: infoDraft.name, phone: infoDraft.phone, telegram: infoDraft.telegram, source: infoDraft.source, comment: infoDraft.comment, role: infoDraft.access.role, teaches: infoDraft.access.teaches, canAddStudents: infoDraft.access.canAddStudents, canAddLessons: infoDraft.access.canAddLessons });
     if (!success) {
       return;
     }
-    await loadTeachers();
+    await Promise.all([loadTeachers(), loadLessons()]);
     showSuccess("Изменения сохранены");
   });
-  onClick("tutorArchive", async (el) => {
+  onClick("tutorArchive", (el) => {
+    const employee = teacherById(Number(dataOf(el, "id")));
+    if (!employee) return;
+    const future = employeeFutureLessons(employee.id);
+    const paid = future.filter((lesson) => lesson.payment).length;
+    openPanel(`archiveEmployee:${employee.id}`, () => ({
+      title: "Отправить сотрудника в архив?",
+      body: `<div class="form-section"><p>Сотрудник потеряет доступ к школе. История занятий и выплат сохранится.</p><p>Будущих занятий — ${future.length}, из них оплачено — ${paid}. Они останутся в расписании. Назначьте нового учителя или отмените занятие.</p>${employee.stats.toPay ? `<p>К выплате — ${moneyToString(employee.stats.toPay)}.</p>` : ""}</div>`,
+      foot: `${kitButtonPrimaryAlert({ text: "Отправить в архив", click: "tutorArchiveConfirm", data: { id: employee.id }, secure: true, full: true })}${kitButtonWhite({ text: "Отменить", click: "panelClose", full: true })}`
+    }));
+  });
+  onClick("tutorArchiveConfirm", async (el) => {
     const teacher2 = teacherById(Number(dataOf(el, "id")));
     if (!teacher2) {
       return;
@@ -3808,7 +4136,7 @@
       return;
     }
     closeAllPanels();
-    await loadTeachers();
+    await Promise.all([loadTeachers(), loadLessons()]);
     goTo({ page: "staff", view: "list" });
     showSuccess(`${teacher2.name} в${NBSP}архиве${isTeachingEmployee(teacher2) ? `. Место на${NBSP}тарифе освободилось` : ""}`);
   });
@@ -3817,7 +4145,7 @@
     if (!teacher2) {
       return;
     }
-    infoDraft = { name: teacher2.name, phone: teacher2.phone ?? "", telegram: teacher2.telegram ?? "", source: teacher2.source ?? "", comment: teacher2.comment ?? "", access: { role: teacher2.role, canAddStudents: teacher2.canAddStudents, canAddLessons: teacher2.canAddLessons } };
+    infoDraft = { name: teacher2.name, phone: teacher2.phone ?? "", telegram: teacher2.telegram ?? "", source: teacher2.source ?? "", comment: teacher2.comment ?? "", access: { role: teacher2.role, teaches: isTeachingEmployee(teacher2), futureCount: employeeFutureLessons(teacher2.id).length, canAddStudents: teacher2.canAddStudents, canAddLessons: teacher2.canAddLessons } };
     (replace ? replacePanel : openPanel)(`tutorInfo:${teacherId2}`, () => {
       const current3 = teacherById(teacherId2);
       if (!current3 || !infoDraft) {
@@ -3844,11 +4172,11 @@
           ${textArea({ label: "Доп. информация", filledLabel: "Доп. информация", value: infoDraft.comment, input: "tutorInfoField", field: "comment", charsLimit: TEXTAREA_MAX_LENGTH })}
           <div>${kitButtonBlack({ text: "Сохранить", click: "tutorInfoSave", data: { id: current3.id }, secure: true, disabled: !infoDraft.name.trim() })}</div>
         </div>
-        <div class="danger-block">
-          <div class="form-label-strong">Удаление и${NBSP}архивирование</div>
-          <div>Здесь можно удалить карточку учителя или отправить ее в${NBSP}архив</div>
-          <div class="danger-block-actions">${kitButtonPrimaryAlert({ text: "Удалить", click: "pageStub", data: { text: `Удаление требует подтверждения, этого состояния пока нет в${NBSP}макетах` } })}${kitButtonSecondaryAlert({ text: "Архивировать", click: "tutorArchive", data: { id: current3.id }, secure: true })}</div>
-        </div>`
+        ${current3.archived ? "" : `<div class="danger-block">
+          <div class="form-label-strong">Архивирование</div>
+          <div>История занятий и выплат сохранится.</div>
+          ${kitButtonSecondaryAlert({ text: "Отправить в архив", click: "tutorArchive", data: { id: current3.id } })}
+        </div>`}`
       };
     });
   }
@@ -4011,7 +4339,7 @@
       ${widgetHead("Профиль", "tutorInfo", teacher2.id)}
       <div>${teacher2.email ? `<div>${esc(teacher2.email)}</div><div class="widget-caption">${teacher2.hasTgBot ? `Подключен к${NBSP}Telegram-боту` : `Не${NBSP}подключен к${NBSP}Telegram-боту`}</div>` : `<div class="widget-caption">Почта не${NBSP}привязана</div>`}</div>
       <div><div>${esc(teacher2.phone ?? "—")}</div><div class="widget-caption">Телефон</div></div>
-      <div class="widget-row"><span>Уровень доступа</span>${roleTag(teacher2.role)}</div>
+      <div class="widget-row"><span>Уровень доступа</span>${employeeRoleTags(teacher2)}</div>
       <div class="widget-row"><span>Добавление учеников</span><b>${teacher2.canAddStudents ? "Да" : "Нет"}</b></div>
       <div class="widget-row"><span>Добавление уроков</span><b>${teacher2.canAddLessons ? "Да" : "Нет"}</b></div>
     </div>
@@ -4026,7 +4354,7 @@
       fireAndForget(reloadTeacherHistory(teacherId2));
     }
     const studentsOfTeacher = teacherStudents(teacher2.id);
-    const groupsOfTeacher = groupsData().filter((g) => g.teacherId === teacher2.id);
+    const groupsOfTeacher = groupsData().filter((g) => !g.archived && g.teacherId === teacher2.id);
     return `<div class="tutor-card">
     <div class="card-back-head">${kitIconButton({ icon: chevronLeftSvg(), click: "tutorBack", naked: true, title: "Назад" })}${tutorAvatarCircle(teacher2.name, teacher2.connected)}<div class="teacher-row-name"><div class="name">${esc(teacher2.name)}</div>${teacherStatusLine(teacher2)}</div></div>
     ${bento(teacher2)}
@@ -4092,10 +4420,6 @@
     requestRender();
   });
   onClick("staffAddTeacher", () => {
-    if (seatsLeft() <= 0) {
-      showError(`Свободных мест на${NBSP}тарифе нет. Смените тариф или отправьте учителя в${NBSP}архив`);
-      return;
-    }
     openAddTeacherPanel(true);
   });
   onClick("staffAddEmployee", () => {
@@ -4122,19 +4446,19 @@
     const studentsCount = teacherStudents(teacher2.id).length;
     const next = nextLessonsOfTeacher(teacher2.id, 1)[0];
     const nextText = next ? dateTimeShort(next.startMoment) : "—";
-    const actions = tab === "active" ? `${kitButtonWhite({ text: "ДЗ", click: "staffOpenHw", data: { id: teacher2.id } })}${kitIconButton({ icon: goToSvg(), click: "staffOpenTutor", data: { id: teacher2.id }, title: "Открыть карточку" })}` : kitButtonWhite({ text: "Вернуть", click: "staffRestore", data: { id: teacher2.id }, secure: true });
+    const actions = tab === "active" ? `${kitButtonWhite({ text: "ДЗ", click: "staffOpenHw", data: { id: teacher2.id } })}${kitIconButton({ icon: goToSvg(), click: "staffOpenTutor", data: { id: teacher2.id }, title: "Открыть карточку" })}` : `${kitButtonWhite({ text: "Вернуть", click: "staffRestore", data: { id: teacher2.id }, secure: true })}${kitIconButton({ icon: goToSvg(), click: "staffOpenTutor", data: { id: teacher2.id }, title: "Открыть карточку" })}`;
     const name = `<div class="teacher-row-person">${tutorAvatarCircle(teacher2.name, teacher2.connected)}<div class="teacher-row-name"><div class="name">${esc(teacher2.name)}</div>${teacherStatusLine(teacher2)}</div></div>`;
     if (!isDesktop()) {
       return `<div class="teacher-row">
       ${name}
-      <div class="teacher-row-line">${roleTag(teacher2.role)}<span class="teacher-row-stat">${userSvg()}${studentsCount}${NBSP}${plural(studentsCount, "ученик", "ученика", "учеников")}</span></div>
+      <div class="teacher-row-line">${employeeRoleTags(teacher2)}<span class="teacher-row-stat">${userSvg()}${studentsCount}${NBSP}${plural(studentsCount, "ученик", "ученика", "учеников")}</span></div>
       <div class="teacher-row-line"><span class="teacher-row-money">${moneyToString(teacher2.stats.toPay)}</span><span class="teacher-row-stat">${clockSvg()}Ближайший урок: ${nextText}</span></div>
       <div class="teacher-row-actions">${actions}</div>
     </div>`;
     }
     return `<div class="teacher-row grid">
     ${name}
-    <div class="teacher-row-cell">${roleTag(teacher2.role)}</div>
+    <div class="teacher-row-cell">${employeeRoleTags(teacher2)}</div>
     <div class="teacher-row-cell teacher-row-money">${moneyToString(teacher2.stats.toPay)}</div>
     ${isWide() ? `<div class="teacher-row-cell teacher-row-stat">${userSvg()}${studentsCount}</div>` : ""}
     <div class="teacher-row-cell teacher-row-stat">${clockSvg()}${nextText}</div>
@@ -4236,6 +4560,18 @@
     await loadStudents();
     showSuccess("Изменения сохранены");
   });
+  onClick("studentArchiveAsk", (el) => {
+    const pupil = studentById(Number(dataOf(el, "id")));
+    if (!pupil) return;
+    const future = lessonsData().filter((lesson) => lesson.studentId === pupil.id && isFutureLesson(lesson)).length;
+    const groups = groupsData().filter((group) => !group.archived && group.members.some((member) => member.studentId === pupil.id && !member.inactive)).length;
+    const remaining = pupil.packages.reduce((sum, item) => sum + Math.max(0, item.total - item.used), 0);
+    openPanel(`archiveStudent:${pupil.id}`, () => ({
+      title: "Отправить ученика в архив?",
+      body: `<div class="form-section"><p>Будущих индивидуальных занятий — ${future}. Они будут отменены.</p><p>Активных групп — ${groups}. Участие в них завершится.</p><p>Баланс — ${moneyToString(pupil.balance)}. Остаток занятий в абонементах — ${remaining}. Остатки и история сохранятся.</p></div>`,
+      foot: `${kitButtonPrimaryAlert({ text: "Отправить в архив", click: "studentArchive", data: { id: pupil.id }, secure: true, full: true })}${kitButtonWhite({ text: "Отменить", click: "panelClose", full: true })}`
+    }));
+  });
   onClick("studentArchive", async (el) => {
     const id = Number(dataOf(el, "id"));
     const archived = dataOf(el, "archived") === "1";
@@ -4243,7 +4579,8 @@
     if (!success) {
       return;
     }
-    await loadStudents();
+    closeAllPanels();
+    await Promise.all([loadStudents(), loadLessons(), loadGroups()]);
     goTo({ page: "students", view: "list" });
     showSuccess(archived ? `Ученик снова в${NBSP}активных` : `Ученик в${NBSP}архиве. История занятий и${NBSP}оплат сохранена`);
   });
@@ -4278,7 +4615,7 @@
     const address = student2.email ? `<div class="info-address">${avatarCircle(student2.name, { telegram: true })}<span><div>${esc(student2.name)}</div><div class="form-hint">${esc(student2.email)}</div></span>${kitIconButton({ icon: crossSvg(), click: "pageStub", data: { text: "Отвязка адреса как в базовом SecRep" }, naked: true, title: "Отвязать" })}</div>` : `<div class="form-hint">Ученик еще не${NBSP}подключился. Отправьте ему ссылку-приглашение</div>`;
     return `<div class="info-section" id="student-info">
     <div class="section-head"><h2 class="display">Общая информация</h2></div>
-    <div class="form-access-row"><span class="form-label-strong">Подключенные к${NBSP}аккаунту адреса</span>${kitIconButton({ icon: plusSvg(), click: "studentInvite", data: { id: student2.id }, title: "Пригласить" })}</div>
+    <div class="form-access-row"><span class="form-label-strong">Подключенные к${NBSP}аккаунту адреса</span>${student2.archived ? "" : kitIconButton({ icon: plusSvg(), click: "studentInvite", data: { id: student2.id }, title: "Пригласить" })}</div>
     ${address}
     <div class="form-access-row"><div><div class="form-label-strong">Кому отправлять уведомления об${NBSP}оплате</div><div class="form-hint">Выбранный аккаунт будет получать счета в${NBSP}SecRep Пэй и${NBSP}напоминания об${NBSP}оплате</div></div>
       <button type="button" class="select-button" data-click="pageStub" data-text="Выбор получателя как в базовом SecRep"><span>${esc(student2.email ? student2.name : "Не выбран")}</span>${chevronRightSvg({ size: 24 })}</button></div>
@@ -4292,7 +4629,7 @@
     <div class="danger-block line">
       <h2 class="display">Удаление и${NBSP}архивирование</h2>
       <div>Здесь можно удалить карточку ученика или отправить ее в${NBSP}архив</div>
-      <div class="danger-block-actions">${kitButtonPrimaryAlert({ text: "Удалить", click: "pageStub", data: { text: `Удаление требует подтверждения, этого состояния пока нет в${NBSP}макетах` } })}${kitButtonSecondaryAlert({ text: student2.archived ? "Вернуть из архива" : "Архивировать", click: "studentArchive", data: { id: student2.id, archived: student2.archived ? 1 : 0 }, secure: true })}</div>
+      <div class="danger-block-actions">${kitButtonSecondaryAlert({ text: student2.archived ? "Вернуть из архива" : "Отправить в архив", click: student2.archived ? "studentArchive" : "studentArchiveAsk", data: { id: student2.id, archived: student2.archived ? 1 : 0 }, secure: true })}</div>
     </div>
   </div>`;
   }
@@ -4511,10 +4848,10 @@
   });
   function studentLessons(student2) {
     const groupIds = groupsData().filter((g) => g.members.some((m) => m.studentId === student2.id)).map((g) => g.id);
-    return lessonsData().filter((l) => l.completed && (l.studentId === student2.id || l.groupId !== null && groupIds.includes(l.groupId))).sort((a, b) => b.startMoment.getTime() - a.startMoment.getTime());
+    return lessonsData().filter((l) => (l.completed || l.cancelled) && (l.studentId === student2.id || l.groupId !== null && groupIds.includes(l.groupId))).sort((a, b) => b.startMoment.getTime() - a.startMoment.getTime());
   }
   function header(student2) {
-    const status = student2.connected ? `<div class="student-head-status"><span class="student-head-dot"></span>Подключен к${NBSP}SecRep</div>` : `<button type="button" class="student-head-invite" data-click="studentInvite" data-id="${student2.id}">Пригласить в${NBSP}SecRep</button>`;
+    const status = student2.archived ? '<div class="student-head-status">В архиве</div>' : student2.connected ? `<div class="student-head-status"><span class="student-head-dot"></span>Подключен к${NBSP}SecRep</div>` : `<button type="button" class="student-head-invite" data-click="studentInvite" data-id="${student2.id}">Пригласить в${NBSP}SecRep</button>`;
     return `<div class="student-head">
     <div class="student-head-person">${avatarCircle(student2.name, { size: "xl" })}<div class="student-head-name-block"><div class="student-head-name">${esc(student2.name)}</div>${status}</div></div>
     <div class="student-head-stats">
@@ -4525,18 +4862,19 @@
   </div>`;
   }
   function teachersBlock(student2) {
-    const groups2 = groupsData().filter((g) => g.members.some((m) => m.studentId === student2.id));
+    const groups2 = groupsData().filter((g) => !g.archived && g.members.some((m) => m.studentId === student2.id && !m.inactive));
     const teacherCards = student2.teacherLinks.map((link) => {
       const teacher2 = teacherById(link.teacherId);
       if (!teacher2) {
         return "";
       }
       const toTeacher = teacher2.rate - (teacher2.commissionType === "percent" ? Math.round(teacher2.rate * teacher2.commissionValue / 100) : teacher2.commissionValue);
-      const next = lessonsData().filter((l) => l.teacherId === teacher2.id && l.studentId === student2.id && !l.completed).sort((a, b) => a.startMoment.getTime() - b.startMoment.getTime())[0];
+      const next = lessonsData().filter((l) => l.teacherId === teacher2.id && l.studentId === student2.id && !l.completed && !l.cancelled && !l.needsTeacher).sort((a, b) => a.startMoment.getTime() - b.startMoment.getTime())[0];
       return `<div class="link-card">
         <div class="link-card-head">${tutorAvatarCircle(teacher2.name, teacher2.connected)}<div class="link-card-name"><div class="name">${esc(teacher2.name)}</div><div class="status-connected">${esc(teacher2.subject ?? "")}</div></div>
           ${kitIconButton({ icon: pencilSvg(), click: "studentTeacherEdit", data: { student: student2.id, teacher: teacher2.id }, naked: true, title: "Изменить стоимость" })}${kitIconButton({ icon: trashSvg(), click: "studentTeacherRemove", data: { student: student2.id, teacher: teacher2.id }, naked: true, title: "Удалить связь" })}</div>
-        <div class="link-card-row"><span>Ученик платит</span><b>${moneyToString(link.price)}/60${NBSP}мин</b></div>
+        <div class="link-card-row"><span>Ученик платит</span><b>${moneyToString(link.price)}/${link.priceMinutes ?? student2.priceMinutes}${NBSP}мин</b></div>
+        <div class="link-card-row"><span>Остаток по абонементам</span><b>${student2.packages.filter((entry) => entry.teacherId === link.teacherId).reduce((sum, entry) => sum + Math.max(0, entry.total - entry.used), 0)}</b></div>
         <div class="link-card-row"><span>Учителю за${NBSP}урок</span><b>${moneyToString(toTeacher)}</b></div>
         <div class="link-card-row"><span>Доход школы</span><b>${moneyToString(link.price - toTeacher)}</b></div>
         <div class="link-card-row"><span>Ближайший урок</span><b>${next ? dateTimeShort(next.startMoment) : "—"}</b></div>
@@ -4568,7 +4906,7 @@
     <div class="lesson-row-main" role="button" tabindex="0" data-click="studentNoteToggle" data-id="${lesson.id}">
       <span class="lesson-row-date">${dateFull(lesson.startMoment)} · ${timeHm(lesson.startMoment)}${NBSP}–${NBSP}${timeHm(lesson.endMoment)}</span>
       <span class="lesson-row-topic"><span class="name">${esc(topic)}</span>${teacher2 ? `<span class="lesson-row-teacher">${avatarCircle(teacher2.name, { size: "xs" })}${esc(teacher2.name)}</span>` : ""}</span>
-      <span class="lesson-row-note">${chatBubbleSvg({ size: 24 })}${lesson.note ? "Есть заметка" : "Заметок нет"}</span>
+      <span class="lesson-row-note">${chatBubbleSvg({ size: 24 })}${lesson.cancelled ? "Отменено школой" : lesson.note ? "Есть заметка" : "Заметок нет"}</span>
       ${opened ? chevronDownSvg({ size: 24 }) : chevronRightSvg({ size: 24 })}
     </div>
     ${noteBlock}
@@ -4680,15 +5018,15 @@
     }
     const query2 = search2.trim().toLowerCase();
     const list = data.filter((s) => (tab2 === "active" ? !s.archived : s.archived) && s.name.toLowerCase().includes(query2));
-    const groups2 = groupsData().filter((g) => g.name.toLowerCase().includes(query2) || g.members.some((m) => (studentById(m.studentId)?.name ?? "").toLowerCase().includes(query2)));
+    const groups2 = groupsData().filter((g) => Boolean(g.archived) === (tab2 === "archive") && (g.name.toLowerCase().includes(query2) || g.members.some((m) => (studentById(m.studentId)?.name ?? "").toLowerCase().includes(query2))));
     return `<div class="list-toolbar">
       ${inputSearch({ value: search2, input: "studentsSearch", id: "students-search" })}
       ${tabs([{ key: "active", text: "Активные" }, { key: "archive", text: "Архив" }], tab2, "studentsTab")}
       ${isTablet() ? `<span class="list-toolbar-spacer"></span>${kitButtonLink({ text: "Перейти к группам", click: "studentsToGroups" })}` : kitIconButton({ icon: plusSvg(), click: "studentsAdd", dark: true, title: "Добавить ученика" })}
     </div>
-    <div class="section-head"><h2>Ученики</h2>${isTablet() ? kitButtonBlack({ text: "Добавить ученика", click: "studentsAdd" }) : ""}</div>
+    <div class="section-head"><h2>Ученики</h2>${teacherLinkRequests.size ? kitButtonLink({ text: `Запросы на привязку · ${teacherLinkRequests.size}`, click: "teacherRequestsOpen" }) : ""}${isTablet() ? kitButtonBlack({ text: "Добавить ученика", click: "studentsAdd" }) : ""}</div>
     ${list.length ? `<div class="cards-grid">${list.map((s) => tab2 === "active" ? studentCard(s, { showTeachers: true }) : archivedCard(s)).join("")}</div>` : emptyState(tab2 === "active" ? `Учеников не${NBSP}найдено` : `В${NBSP}архиве пока пусто`)}
-    ${tab2 === "active" ? `<div class="section-head" id="students-groups"><h2>Группы <span class="count-badge">${groups2.length}</span></h2>${kitButtonBlack({ text: "Добавить группу", click: "pageStub", data: { text: NOT_IN_MOCKUPS } })}</div>${groups2.map((g) => groupCard(g, { showTeacher: true })).join("")}` : ""}`;
+    ${tab2 === "active" ? `<div class="section-head" id="students-groups"><h2>Группы <span class="count-badge">${groups2.length}</span></h2>${kitButtonBlack({ text: "Добавить группу", click: "pageStub", data: { text: NOT_IN_MOCKUPS } })}</div>${groups2.map((g) => groupCard(g, { showTeacher: true })).join("")}` : `<div class="section-head" id="students-groups"><h2>Архив групп</h2></div>${groups2.map((g) => groupCard(g, { showTeacher: true })).join("")}`}`;
   }
   function studentsPage() {
     const r = route();
@@ -4753,8 +5091,108 @@
       active.closest(".kit-input")?.classList.toggle("filled", active.value !== "");
     }
   });
+  var previewTeacherId = null;
+  var teacherLinkRequests = new Map();
+  onClick("openTeacherMode", () => {
+    openPanel("teacherPreviewChoose", () => ({
+      title: "Демо режима учителя",
+      body: `<div class="form-section">${activeTeachers().filter((employee) => employee.role === "teacher").map((employee) => kitButtonWhite({ text: employee.name, click: "teacherPreviewSelect", data: { id: employee.id }, full: true })).join("")}</div>`
+    }));
+  });
+  onClick("teacherPreviewSelect", (el) => {
+    previewTeacherId = Number(dataOf(el, "id"));
+    open = false;
+    closeAllPanels();
+    goTo({ page: "teacherPreview" });
+  });
+  onClick("teacherPreviewExit", () => {
+    previewTeacherId = null;
+    closeAllPanels();
+    goTo({ page: "home" });
+  });
+  onClick("teacherPreviewRequest", () => {
+    const employee = teacherById(previewTeacherId);
+    if (!employee?.canAddStudents || !isActiveEmployee(employee)) return;
+    openPanel("teacherPreviewRequest", () => ({
+      title: "Запросить привязку ученика",
+      body: `<div class="form-section"><p>Введите имя ученика. Администратор проверит карточку и ответит на запрос.</p>${input({ label: "Имя ученика", value: "", input: "noop", field: "linkRequestName", maxlength: NAME_MAX_LENGTH })}</div>`,
+      foot: kitButtonBlack({ text: "Отправить запрос", click: "teacherPreviewRequestSend", full: true })
+    }));
+  });
+  onClick("teacherPreviewRequestSend", () => {
+    const employee = teacherById(previewTeacherId);
+    if (!employee?.canAddStudents || !isActiveEmployee(employee)) return;
+    const name = document.querySelector('.panel input[data-field="linkRequestName"]')?.value.trim();
+    if (!name) { showInfo("Введите имя ученика"); return; }
+    const key = `${employee.id}:${name.toLocaleLowerCase("ru")}`;
+    teacherLinkRequests.set(key, { name, teacherId: employee.id });
+    closeTopPanel();
+    showSuccess("Запрос передан администратору");
+  });
+  onClick("teacherPreviewLesson", (el) => {
+    const studentId = Number(dataOf(el, "id"));
+    const pupil = teacherStudents(previewTeacherId).find((entry) => entry.id === studentId);
+    if (!pupil || !teacherById(previewTeacherId)?.canAddLessons) return;
+    openPanel("teacherPreviewLesson", () => ({
+      title: "Запланировать занятие",
+      body: `<div class="form-section"><h4>${esc(pupil.name)}</h4><label>Дата и время <input type="datetime-local" data-field="teacherPreviewTime"></label></div>`,
+      foot: kitButtonBlack({ text: "Запланировать", click: "teacherPreviewLessonSave", data: { id: studentId }, secure: true, full: true })
+    }));
+  });
+  onClick("teacherPreviewLessonSave", async (el) => {
+    const studentId = Number(dataOf(el, "id"));
+    const start = new Date(document.querySelector('.panel input[data-field="teacherPreviewTime"]')?.value);
+    if (!(start > DEMO_NOW)) { showInfo("Выберите дату и время будущего занятия"); return; }
+    const pupil = studentById(studentId);
+    const duration = pupil?.teacherLinks.find((link) => link.teacherId === previewTeacherId)?.priceMinutes ?? pupil?.priceMinutes ?? 60;
+    const { success, resp } = await api("school/lesson_add", { teacherId: previewTeacherId, studentId, startMoment: iso(start), endMoment: iso(addMinutes(start, duration)), payType: "tariff" });
+    if (!success) return;
+    const lesson = db.lessons.find((entry) => entry.id === resp.id);
+    lessons.updateData((entries) => [...entries, { ...lesson, startMoment: new Date(lesson.startMoment), endMoment: new Date(lesson.endMoment) }]);
+    closeTopPanel();
+    showSuccess("Занятие запланировано");
+  });
+  function teacherPreviewPage() {
+    const employee = teacherById(previewTeacherId);
+    if (!employee || !isActiveTeacher(employee)) return "";
+    const pupils = teacherStudents(employee.id);
+    const entries = lessonsData().filter((lesson) => lesson.teacherId === employee.id && !lesson.needsTeacher && !lesson.cancelled);
+    return `<main class="panel-body"><div class="form-section">${kitButtonWhite({ text: "Вернуться в режим администратора", click: "teacherPreviewExit" })}<h1>Режим учителя</h1><p>${esc(employee.name)}</p><p>Проведено уроков — ${employee.stats.lessonsCompleted}. К выплате — ${moneyToString(employee.stats.toPay)}.</p><p class="form-hint">Добавление занятий — ${employee.canAddLessons ? "разрешено" : "по запросу администратору"}.</p></div><div class="form-section"><h2>Мои ученики</h2>${employee.canAddStudents ? kitButtonWhite({ text: "Запросить привязку ученика", click: "teacherPreviewRequest" }) : ""}${pupils.map((pupil) => {
+      const link = pupil.teacherLinks.find((entry) => entry.teacherId === employee.id);
+      const packs = pupil.packages.filter((entry) => entry.teacherId === employee.id).reduce((sum, entry) => sum + Math.max(0, entry.total - entry.used), 0);
+      return `<div class="notification-toggle-row"><strong>${esc(pupil.name)}</strong><span>${moneyToString(link.price)} · Остаток занятий — ${packs}</span>${employee.canAddLessons ? kitButtonLink({ text: "Запланировать урок", click: "teacherPreviewLesson", data: { id: pupil.id } }) : ""}</div>`;
+    }).join("")}</div><div class="form-section"><h2>Мои занятия</h2>${entries.map((lesson) => `<div class="notification-toggle-row"><span>${dateTimeShort(lesson.startMoment)} · ${esc(whoName(lesson))}</span><span>${lesson.completed ? "Проведено" : "Запланировано"}</span></div>`).join("")}</div></main>`;
+  }
+  onClick("teacherRequestsOpen", () => {
+    openPanel("teacherRequests", () => ({
+      title: "Запросы на привязку",
+      body: `<div class="form-section">${Array.from(teacherLinkRequests, ([key, { name, teacherId }]) => {
+        const matches = activeStudents().filter((pupil) => pupil.name.toLocaleLowerCase("ru") === name.toLocaleLowerCase("ru"));
+        return `<div class="form-section"><h4>${esc(teacherById(teacherId)?.name ?? "")} · ${esc(name)}</h4>
+          ${matches.length === 1 ? kitButtonWhite({ text: "Привязать существующего ученика", click: "teacherRequestApprove", data: { key, id: matches[0].id } }) : '<p class="form-hint">Уточните карточку ученика в списке школы.</p>'}
+          ${kitButtonLink({ text: "Закрыть запрос", click: "teacherRequestDismiss", data: { key } })}</div>`;
+      }).join("") || '<p>Запросов пока нет</p>'}</div>`
+    }));
+  });
+  onClick("teacherRequestApprove", async (el) => {
+    const key = dataOf(el, "key");
+    const request = teacherLinkRequests.get(key);
+    const pupil = studentById(Number(dataOf(el, "id")));
+    if (!pupil || !request || pupil.archived || !activeTeachers().some((employee) => employee.id === request.teacherId)) return;
+    const ids = [...new Set(pupil.teacherLinks.map((link) => link.teacherId).concat(request.teacherId))];
+    const { success } = await api("school/student_teachers_set", { studentId: pupil.id, teacherIds: ids });
+    if (!success) return;
+    teacherLinkRequests.delete(key);
+    await loadStudents();
+    showSuccess("Ученик привязан");
+  });
+  onClick("teacherRequestDismiss", (el) => {
+    teacherLinkRequests.delete(dataOf(el, "key"));
+    requestRender();
+  });
   function pageHtml() {
     const r = route();
+    if (r.page === "teacherPreview") return teacherPreviewPage();
     if (r.page === "signup") {
       return signUpPage();
     }
@@ -4797,7 +5235,7 @@
     const classes = `root ${viewportClasses()}`;
     app.className = classes;
     overlay.className = classes;
-    app.innerHTML = pageHtml() + protoNav() + accountMenuHtml();
+    app.innerHTML = route().page === "teacherPreview" ? pageHtml() : pageHtml() + protoNav() + accountMenuHtml();
     if (accountMenuOpen) {
       const dialog = document.getElementById("account-dialog");
       dialog.showModal();
