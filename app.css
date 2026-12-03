@@ -1002,6 +1002,16 @@ label.kit-search,
   white-space: nowrap;
 }
 
+.widget-row:has(> .role-tag) {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  gap: 8px;
+}
+
+.widget-row:has(> .role-tag) > span:first-child {
+  flex-basis: 100%;
+}
+
 .form-section,
 .form-stack {
   display: flex;
@@ -3333,6 +3343,10 @@ button.side-menu-row {
   white-space: nowrap;
 }
 
+.teacher-row-name .status-connected {
+  overflow-wrap: anywhere;
+}
+
 .teacher-row-line {
   display: flex;
   align-items: center;
@@ -3372,14 +3386,14 @@ button.side-menu-row {
 .desktop .teacher-list-head.grid,
 .desktop .teacher-row.grid {
   display: grid;
-  grid-template-columns: minmax(200px, 1fr) 100px 120px 160px 116px;
+  grid-template-columns: minmax(0, 1fr) 144px 112px 152px 120px;
   align-items: center;
   gap:12px;
 }
 
 .desktop .columns-5 .teacher-row.grid,
 .desktop .teacher-list-head.grid.columns-5 {
-  grid-template-columns: minmax(200px, 1fr) 100px 120px 80px 160px 116px;
+  grid-template-columns: minmax(0, 1fr) 144px 112px 80px 152px 120px;
 }
 
 .desktop .teacher-list-head.grid {
@@ -3400,8 +3414,19 @@ button.side-menu-row {
   text-align: center;
 }
 
+.desktop .teacher-row-cell:has(> .role-tag) {
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+
+.desktop .teacher-row-cell.teacher-row-money {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .desktop .teacher-row-actions {
   justify-content: flex-end;
+  flex-wrap: wrap;
 }
 
 .desktop .teacher-row-actions .kit-button {
