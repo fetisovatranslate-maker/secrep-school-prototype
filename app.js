@@ -4337,8 +4337,8 @@
     <div class="widget">
       ${widgetHead("Профиль", "tutorInfo", teacher2.id)}
       <div>${teacher2.email ? `<div>${esc(teacher2.email)}</div><div class="widget-caption">${teacher2.hasTgBot ? `Подключен к${NBSP}Telegram-боту` : `Не${NBSP}подключен к${NBSP}Telegram-боту`}</div>` : `<div class="widget-caption">Почта не${NBSP}привязана</div>`}</div>
-      <div><div>${esc(teacher2.phone ?? "—")}</div><div class="widget-caption">Телефон</div></div>
-      <div class="widget-row"><span>Уровень доступа</span>${employeeRoleTags(teacher2)}</div>
+      ${teacher2.phone?.trim() ? `<div><div>${esc(teacher2.phone)}</div><div class="widget-caption">Телефон</div></div>` : ""}
+      <div class="widget-row"><span>Уровень доступа</span><div class="widget-role-tags">${employeeRoleTags(teacher2)}</div></div>
       <div class="widget-row"><span>Добавление учеников</span><b>${teacher2.canAddStudents ? "Да" : "Нет"}</b></div>
       <div class="widget-row"><span>Добавление уроков</span><b>${teacher2.canAddLessons ? "Да" : "Нет"}</b></div>
     </div>

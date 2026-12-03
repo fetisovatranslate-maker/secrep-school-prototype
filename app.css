@@ -1002,14 +1002,15 @@ label.kit-search,
   white-space: nowrap;
 }
 
-.widget-row:has(> .role-tag) {
+.widget-role-tags {
+  display: flex;
   flex-wrap: wrap;
-  justify-content: flex-start;
-  gap: 8px;
+  justify-content: flex-end;
+  gap: 4px 8px;
 }
 
-.widget-row:has(> .role-tag) > span:first-child {
-  flex-basis: 100%;
+.widget-role-tags .role-tag {
+  white-space: nowrap;
 }
 
 .form-section,
