@@ -3439,21 +3439,26 @@ button.side-menu-row {
 .desktop .teacher-list-head.grid,
 .desktop .teacher-row.grid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 144px 112px 152px 120px;
+  grid-template-columns: minmax(0, 1fr) 240px 96px 152px 120px;
   align-items: center;
   gap:12px;
 }
 
 .desktop .columns-5 .teacher-row.grid,
 .desktop .teacher-list-head.grid.columns-5 {
-  grid-template-columns: minmax(0, 1fr) 144px 112px 80px 152px 120px;
+  grid-template-columns: minmax(0, 1fr) 240px 96px 80px 152px 120px;
 }
 
 .desktop .teacher-list-head.grid {
   font-size: 13px;
   color: var(--text-secondary);
+  border: 1px solid transparent;
   padding:0 20px;
   margin: 32px 0 0;
+}
+
+.desktop .teacher-list-head.grid > :first-child {
+  padding-inline-start: 52px;
 }
 
 .desktop .teacher-row.grid {
@@ -3463,13 +3468,17 @@ button.side-menu-row {
 
 .desktop .teacher-row-cell {
   display: flex;
-  justify-content: center;
-  text-align: center;
+  justify-content: flex-start;
+  text-align: start;
 }
 
 .desktop .teacher-row-cell:has(> .role-tag) {
   flex-wrap: wrap;
   gap: 4px 8px;
+}
+
+.desktop .teacher-row-cell > .role-tag {
+  white-space: nowrap;
 }
 
 .desktop .teacher-row-cell.teacher-row-money {

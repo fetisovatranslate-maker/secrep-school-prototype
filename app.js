@@ -4441,13 +4441,16 @@
   onClick("staffChangeTariff", () => {
     goTo({ page: "subscription" });
   });
+  function showStaffColumns() {
+    return width >= 1200;
+  }
   function teacherRow2(teacher2) {
     const studentsCount = teacherStudents(teacher2.id).length;
     const next = nextLessonsOfTeacher(teacher2.id, 1)[0];
     const nextText = next ? dateTimeShort(next.startMoment) : "—";
     const actions = tab === "active" ? `${kitButtonWhite({ text: "ДЗ", click: "staffOpenHw", data: { id: teacher2.id } })}${kitIconButton({ icon: goToSvg(), click: "staffOpenTutor", data: { id: teacher2.id }, title: "Открыть карточку" })}` : `${kitButtonWhite({ text: "Вернуть", click: "staffRestore", data: { id: teacher2.id }, secure: true })}${kitIconButton({ icon: goToSvg(), click: "staffOpenTutor", data: { id: teacher2.id }, title: "Открыть карточку" })}`;
     const name = `<div class="teacher-row-person">${tutorAvatarCircle(teacher2.name, teacher2.hasTgBot)}<div class="teacher-row-name"><div class="name">${esc(teacher2.name)}</div>${teacherStatusLine(teacher2)}</div></div>`;
-    if (!isDesktop()) {
+    if (!showStaffColumns()) {
       return `<div class="teacher-row">
       ${name}
       <div class="teacher-row-line">${employeeRoleTags(teacher2)}<span class="teacher-row-stat">${userSvg()}${studentsCount}${NBSP}${plural(studentsCount, "ученик", "ученика", "учеников")}</span></div>
@@ -4489,8 +4492,7 @@
     }
     const query2 = search.trim().toLowerCase();
     const list = data.filter((t) => (tab === "active" ? !t.archived : t.archived) && t.name.toLowerCase().includes(query2));
-    const desktop = isDesktop();
-    const head = desktop ? `<div class="teacher-list-head grid ${gridColumnsClass()}"><span>Учитель</span><span>Роль</span><span>К${NBSP}выплате</span>${isWide() ? "<span>Учеников</span>" : ""}<span>Ближ. урок</span><span></span></div>` : "";
+    const head = showStaffColumns() ? `<div class="teacher-list-head grid ${gridColumnsClass()}"><span>Учитель</span><span>Роль</span><span>К${NBSP}выплате</span>${isWide() ? "<span>Учеников</span>" : ""}<span>Ближ. урок</span><span></span></div>` : "";
     const empty = list.length ? "" : emptyState(tab === "active" ? `Сотрудников не${NBSP}найдено` : `В${NBSP}архиве пока пусто`);
     return `<div class="list-toolbar">
       ${inputSearch({ value: search, input: "staffSearch", id: "staff-search" })}
