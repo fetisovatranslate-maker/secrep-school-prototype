@@ -4174,7 +4174,7 @@
         ${current3.archived ? "" : `<div class="danger-block">
           <div class="form-label-strong">Архивирование</div>
           <div>История занятий и выплат сохранится.</div>
-          ${kitButtonSecondaryAlert({ text: "Отправить в архив", click: "tutorArchive", data: { id: current3.id } })}
+          <div class="danger-block-actions">${kitButtonSecondaryAlert({ text: "Отправить в архив", click: "tutorArchive", data: { id: current3.id } })}</div>
         </div>`}`
       };
     });
