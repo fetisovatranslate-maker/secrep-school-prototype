@@ -329,8 +329,16 @@
       periodEnd: iso(addDays(periodStart, 6))
     };
   }
-  function activeTeachersCount() {
-    return db.teachers.filter((t) => !t.archived).length;
+  function isTeachingEmployee(employee) {
+    return employee.role === "teacher" || employee.teaches !== false;
+  }
+  function isActiveTeacher(employee) {
+    return !employee.archived && isTeachingEmployee(employee);
+  }
+  function requireTeacherSeat() {
+    if (db.teachers.filter(isActiveTeacher).length >= db.school.teachersLimit) {
+      throw new ClientError("На тарифе не осталось мест для учителей");
+    }
   }
   function requireText(value, field, maxLength) {
     const text = typeof value === "string" ? value.trim() : "";
@@ -375,16 +383,19 @@
     },
     "school/teachers_get": () => db.teachers.map((row2) => ({ ...row2, stats: teacherStats(row2) })),
     "school/teacher_add": (payload) => {
-      if (activeTeachersCount() >= db.school.teachersLimit) {
-        throw new ClientError("На тарифе не осталось свободных мест");
+      const role = payload.role === "admin" ? "admin" : "teacher";
+      const teaches = isTeachingEmployee({ role, teaches: payload.teaches });
+      if (teaches) {
+        requireTeacherSeat();
       }
       const id = newId();
       db.teachers.push({
-        ...teacher(id, fullNameOf(payload, "Имя учителя"), payload.role === "admin" ? "admin" : "teacher", false, payload.colorId || "blue", optionalText(payload.subject) ?? "", num(payload, "rate"), payload.commissionType === "fixed" ? "fixed" : "percent", num(payload, "commissionValue")),
-        rateMinutes: num(payload, "rateMinutes"),
-        currencyCode: requireText(payload.currencyCode, "Валюта", 3),
-        canAddStudents: Boolean(payload.canAddStudents),
-        canAddLessons: Boolean(payload.canAddLessons),
+        ...teacher(id, fullNameOf(payload, "Имя сотрудника"), role, false, payload.colorId || "blue", optionalText(payload.subject) ?? "", teaches ? num(payload, "rate") : 0, payload.commissionType === "fixed" ? "fixed" : "percent", teaches ? num(payload, "commissionValue") : 0),
+        teaches,
+        rateMinutes: teaches ? num(payload, "rateMinutes") : 60,
+        currencyCode: teaches ? requireText(payload.currencyCode, "Валюта", 3) : "RUB",
+        canAddStudents: role === "admin" || Boolean(payload.canAddStudents),
+        canAddLessons: role === "admin" || Boolean(payload.canAddLessons),
         phone: optionalText(payload.phone),
         telegram: optionalText(payload.telegram),
         source: optionalText(payload.source),
@@ -395,10 +406,15 @@
     },
     "school/teacher_edit": (payload) => {
       const row2 = findTeacher(num(payload, "id"));
+      const role = payload.role === "admin" ? "admin" : "teacher";
+      if (!row2.archived && role === "teacher" && !isTeachingEmployee(row2)) {
+        requireTeacherSeat();
+      }
       row2.name = requireText(payload.name, "Имя учителя", 100);
-      row2.role = payload.role === "admin" ? "admin" : "teacher";
-      row2.canAddStudents = Boolean(payload.canAddStudents);
-      row2.canAddLessons = Boolean(payload.canAddLessons);
+      row2.teaches = isTeachingEmployee(row2) || role === "teacher";
+      row2.role = role;
+      row2.canAddStudents = role === "admin" || Boolean(payload.canAddStudents);
+      row2.canAddLessons = role === "admin" || Boolean(payload.canAddLessons);
       row2.phone = optionalText(payload.phone);
       row2.telegram = optionalText(payload.telegram);
       row2.source = optionalText(payload.source);
@@ -437,10 +453,11 @@
       return { success: true };
     },
     "school/teacher_restore": (payload) => {
-      if (activeTeachersCount() >= db.school.teachersLimit) {
-        throw new ClientError("На тарифе не осталось свободных мест");
+      const employee = findTeacher(num(payload, "id"));
+      if (employee.archived && isTeachingEmployee(employee)) {
+        requireTeacherSeat();
       }
-      findTeacher(num(payload, "id")).archived = false;
+      employee.archived = false;
       return { success: true };
     },
     "school/teacher_students_set": (payload) => {
@@ -810,7 +827,7 @@
     return teachersData().find((t) => t.id === id) ?? null;
   }
   function activeTeachers() {
-    return teachersData().filter((t) => !t.archived);
+    return teachersData().filter(isActiveTeacher);
   }
 
   // src/api_stores/overlayManager.ts
@@ -1941,12 +1958,12 @@
   function rateDraftOf(teacher2) {
     return { rate: String(teacher2.rate), rateMinutes: String(teacher2.rateMinutes), currencyCode: teacher2.currencyCode, commissionType: teacher2.commissionType, commissionValue: String(teacher2.commissionValue) };
   }
-  function rateBlock(draft7, hint = "") {
+  function rateBlock(draft7, hint = "", optional = false) {
     const commissionInput = (type) => numberInput({ label: type === "percent" ? "%" : "₽", value: draft7.commissionValue, input: "teacherRateField", field: "commissionValue", maxlength: type === "percent" ? 3 : PRICE_MAX_LENGTH, center: true });
     return `<div class="form-section">
       <h4>Ставка учителя</h4>${hint ? `<div class="form-hint">${hint}</div>` : ""}
       <div class="form-row-fields">
-        ${numberInput({ label: "Стоимость*", filledLabel: "Стоимость", value: draft7.rate, input: "teacherRateField", field: "rate", maxlength: PRICE_MAX_LENGTH, grow: true })}
+        ${numberInput({ label: optional ? "Стоимость" : "Стоимость*", filledLabel: "Стоимость", value: draft7.rate, input: "teacherRateField", field: "rate", maxlength: PRICE_MAX_LENGTH, grow: true })}
         <span class="form-word">за</span>
         ${numberInput({ label: "минут", value: draft7.rateMinutes, input: "teacherRateField", field: "rateMinutes", maxlength: MINUTES_MAX_LENGTH, grow: true })}
         ${input({ label: "Валюта*", filledLabel: "Валюта", value: draft7.currencyCode, input: "teacherRateField", field: "currencyCode", maxlength: CURRENCY_MAX_LENGTH, grow: true })}
@@ -1964,15 +1981,19 @@
     return `<div class="form-section">
     <div class="form-access-row"><div><div class="form-label-strong">Уровень доступа</div><div class="form-hint">${hint}</div></div>
       <button type="button" class="select-button" data-click="teacherRoleToggle"><span>${esc(roleText)}</span>${chevronRightSvg({ size: 24 })}</button></div>
-    ${switcherRow({ click: "teacherAccessToggle", data: { key: "canAddStudents" }, content: '<span class="form-label-strong">Разрешить учителю добавлять учеников</span>', control: modernSwitcher(draft7.canAddStudents) })}
-    ${switcherRow({ click: "teacherAccessToggle", data: { key: "canAddLessons" }, content: '<span class="form-label-strong">Разрешить учителю добавлять уроки</span>', control: modernSwitcher(draft7.canAddLessons) })}
+    ${draft7.role === "teacher" ? teacherPermissionRows(draft7) : ""}
   </div>`;
+  }
+  function teacherPermissionRows(access) {
+    return switcherRow({ click: "teacherAccessToggle", data: { key: "canAddStudents" }, content: '<span class="form-label-strong">Разрешить учителю добавлять учеников</span>', control: modernSwitcher(access.canAddStudents) })
+      + switcherRow({ click: "teacherAccessToggle", data: { key: "canAddLessons" }, content: '<span class="form-label-strong">Разрешить учителю добавлять уроки</span>', control: modernSwitcher(access.canAddLessons) });
   }
   function rateRequest(draft7) {
     return { rate: Number(draft7.rate), rateMinutes: Number(draft7.rateMinutes || 60), currencyCode: draft7.currencyCode.trim(), commissionType: draft7.commissionType, commissionValue: Number(draft7.commissionValue || 0) };
   }
-  function isRateDraftValid(draft7) {
-    return Number(draft7.rate) > 0 && Number(draft7.rateMinutes || 60) > 0 && draft7.currencyCode.trim().length > 0 && Number(draft7.commissionValue || 0) >= 0;
+  function isRateDraftValid(draft7, optional = false) {
+    const validCost = optional && !draft7.rate.trim() || Number(draft7.rate) > 0;
+    return validCost && Number(draft7.rateMinutes || 60) > 0 && draft7.currencyCode.trim().length > 0 && Number(draft7.commissionValue || 0) >= 0;
   }
   onClick("teacherInvite", async (el) => {
     const { success, resp } = await api("school/teacher_invite_link_get", { id: Number(dataOf(el, "id")) });
@@ -2005,8 +2026,9 @@
   function fullName(value) {
     return `${value.firstName.trim()} ${value.lastName.trim()}`.trim();
   }
-  function emptyDraft() {
+  function emptyDraft(teacherOnly = false) {
     return {
+      teacherOnly,
       firstName: "",
       lastName: "",
       subject: "",
@@ -2016,9 +2038,32 @@
       comment: "",
       colorId: "magenta",
       rate: { rate: "", rateMinutes: "60", currencyCode: "RUB", commissionType: "percent", commissionValue: "" },
-      access: { role: "teacher", canAddStudents: true, canAddLessons: false }
+      access: { role: "teacher", teaches: false, canAddStudents: true, canAddLessons: false }
     };
   }
+  function addEmployeeValid(employee) {
+    if (!employee.firstName.trim()) {
+      return false;
+    }
+    if (!isTeachingEmployee(employee.access)) {
+      return true;
+    }
+    return seatsLeft() > 0 && isRateDraftValid(employee.rate, true);
+  }
+  onClick("addEmployeeRole", (el) => {
+    if (!draft || draft.teacherOnly) {
+      return;
+    }
+    draft.access.role = dataOf(el, "key") === "admin" ? "admin" : "teacher";
+    requestRender();
+  });
+  onClick("addEmployeeTeachingToggle", () => {
+    if (!draft || draft.access.role !== "admin") {
+      return;
+    }
+    draft.access.teaches = !draft.access.teaches;
+    requestRender();
+  });
   onInput("addTeacherField", (el) => {
     if (!draft || !(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) {
       return;
@@ -2037,22 +2082,24 @@
     requestRender();
   });
   onClick("addTeacherSave", async () => {
-    if (!draft) {
+    if (!draft || !addEmployeeValid(draft)) {
       return;
     }
+    const teaches = isTeachingEmployee(draft.access);
     const { success, resp } = await api("school/teacher_add", {
       firstName: draft.firstName,
       lastName: draft.lastName,
-      subject: draft.subject,
+      subject: teaches ? draft.subject : "",
       phone: draft.phone,
       telegram: draft.telegram,
       source: draft.source,
       comment: draft.comment,
-      colorId: draft.colorId,
+      colorId: teaches ? draft.colorId : "",
       role: draft.access.role,
+      teaches,
       canAddStudents: draft.access.canAddStudents,
       canAddLessons: draft.access.canAddLessons,
-      ...rateRequest(draft.rate)
+      ...(teaches ? rateRequest(draft.rate) : {})
     });
     if (!success || !resp.id) {
       return;
@@ -2060,7 +2107,7 @@
     const name = fullName(draft);
     closeAllPanels();
     await loadTeachers();
-    showSuccess(`${name} добавлен. Отправьте приглашение по${NBSP}ссылке «Пригласить в${NBSP}SecRep»`);
+    showSuccess(`Сотрудник добавлен: ${name}. Отправьте приглашение по${NBSP}ссылке «Пригласить в${NBSP}SecRep»`);
   });
   function colorPicker(active, click) {
     return `<div class="color-picker">${LESSON_COLORS.map((color) => `<button type="button" class="color-swatch ${color === active ? "active" : ""}" style="--swatch:var(--lesson-${color}-dot)" data-click="${click}" data-key="${color}" aria-label="Цвет"></button>`).join("")}</div>`;
@@ -2069,33 +2116,39 @@
     const current3 = draft ?? emptyDraft();
     draft = current3;
     bindTeacherDraft(current3.rate, current3.access);
-    const valid = current3.firstName.trim().length > 0 && isRateDraftValid(current3.rate);
+    const teaches = isTeachingEmployee(current3.access);
+    const isAdmin = current3.access.role === "admin";
     return {
-      title: "Добавить учителя",
-      body: `<div class="form-section"><h4>Имя учителя</h4><div class="form-name-row">${input({ label: "Имя*", filledLabel: "Имя", value: current3.firstName, input: "addTeacherField", field: "firstName", maxlength: NAME_MAX_LENGTH })}${input({ label: "Фамилия", value: current3.lastName, input: "addTeacherField", field: "lastName", maxlength: NAME_MAX_LENGTH })}</div></div>
-      ${rateBlock(current3.rate)}
-      ${accessBlock(current3.access)}
+      title: current3.teacherOnly ? "Добавить учителя" : "Новый сотрудник",
+      body: `<div class="form-section"><h4>Имя сотрудника</h4><div class="form-name-row">${input({ label: "Имя*", filledLabel: "Имя", value: current3.firstName, input: "addTeacherField", field: "firstName", maxlength: NAME_MAX_LENGTH })}${input({ label: "Фамилия", value: current3.lastName, input: "addTeacherField", field: "lastName", maxlength: NAME_MAX_LENGTH })}</div></div>
+      ${current3.teacherOnly ? "" : `<div class="form-section"><h4>Роль</h4>
+        ${tabs([{ key: "teacher", text: "Учитель" }, { key: "admin", text: "Администратор" }], current3.access.role, "addEmployeeRole")}
+        ${isAdmin ? switcherRow({ click: "addEmployeeTeachingToggle", content: "Также ведёт занятия", control: modernSwitcher(teaches) }) : ""}
+      </div>`}
+      ${teaches && seatsLeft() <= 0 ? '<div class="form-hint" role="status">На тарифе не осталось мест для учителей.</div>' : ""}
+      ${teaches ? rateBlock(current3.rate, "", true) : ""}
+      ${isAdmin ? "" : `<div class="form-section"><h4>Права учителя</h4>${teacherPermissionRows(current3.access)}</div>`}
       <div class="form-section">
         <div class="form-title-icon">${questionCircleSvg()}<span>Дополнительная информация</span></div>
-        <div class="form-hint-main">Цвет занятий в${NBSP}расписании</div>
+        ${teaches ? `<div class="form-hint-main">Цвет занятий в${NBSP}расписании</div>
         ${colorPicker(current3.colorId, "addTeacherColor")}
-        ${input({ label: "Предмет", value: current3.subject, input: "addTeacherField", field: "subject", maxlength: NAME_MAX_LENGTH })}
+        ${input({ label: "Предмет", value: current3.subject, input: "addTeacherField", field: "subject", maxlength: NAME_MAX_LENGTH })}` : ""}
         ${input({ label: "Телефон", value: current3.phone, input: "addTeacherField", field: "phone", maxlength: PHONE_MAX_LENGTH, inputmode: "tel", type: "tel" })}
         ${input({ label: "Telegram (или иное)", filledLabel: "Telegram", value: current3.telegram, input: "addTeacherField", field: "telegram", maxlength: LINK_MAX_LENGTH })}
         ${input({ label: "Откуда появился", value: current3.source, input: "addTeacherField", field: "source", maxlength: LINK_MAX_LENGTH })}
         ${textArea({ label: "Доп. информация", filledLabel: "Доп. информация", value: current3.comment, input: "addTeacherField", field: "comment", charsLimit: TEXTAREA_MAX_LENGTH })}
       </div>`,
-      foot: `${kitButtonBlack({ text: "Добавить учителя", click: "addTeacherSave", secure: true, disabled: !valid, full: true })}${kitButtonWhite({ text: "Отменить", click: "panelClose", full: true })}`
+      foot: `${kitButtonBlack({ text: current3.teacherOnly ? "Добавить учителя" : "Добавить сотрудника", click: "addTeacherSave", secure: true, disabled: !addEmployeeValid(current3), full: true })}${kitButtonWhite({ text: "Отменить", click: "panelClose", full: true })}`
     };
   }
-  function openAddTeacherPanel() {
-    draft = emptyDraft();
+  function openAddTeacherPanel(teacherOnly = false) {
+    draft = emptyDraft(teacherOnly);
     openPanel("addTeacher", render);
   }
   afterAnyInput(() => {
     const button = document.querySelector('[data-click="addTeacherSave"]');
     if (button && draft) {
-      button.disabled = !(draft.firstName.trim().length > 0 && isRateDraftValid(draft.rate));
+      button.disabled = !addEmployeeValid(draft);
     }
   });
 
@@ -3757,7 +3810,7 @@
     closeAllPanels();
     await loadTeachers();
     goTo({ page: "staff", view: "list" });
-    showSuccess(`${teacher2.name} в${NBSP}архиве. Место на${NBSP}тарифе освободилось`);
+    showSuccess(`${teacher2.name} в${NBSP}архиве${isTeachingEmployee(teacher2) ? `. Место на${NBSP}тарифе освободилось` : ""}`);
   });
   function openTutorInfoPanel(teacherId2, replace = false) {
     const teacher2 = teacherById(teacherId2);
@@ -4024,8 +4077,7 @@
   var refocusSearch = false;
   function seatsLeft() {
     const limit = schoolData()?.teachersLimit ?? 0;
-    const active = (loadedData(teachers.get()) ?? []).filter((t) => !t.archived).length;
-    return limit - active;
+    return limit - activeTeachers().length;
   }
   onClick("staffTab", (el) => {
     tab = dataOf(el, "key") === "archive" ? "archive" : "active";
@@ -4044,6 +4096,9 @@
       showError(`Свободных мест на${NBSP}тарифе нет. Смените тариф или отправьте учителя в${NBSP}архив`);
       return;
     }
+    openAddTeacherPanel(true);
+  });
+  onClick("staffAddEmployee", () => {
     openAddTeacherPanel();
   });
   onClick("staffOpenTutor", (el) => {
@@ -4058,7 +4113,7 @@
       return;
     }
     await loadTeachers();
-    showSuccess("Учитель вернулся в активные");
+    showSuccess("Сотрудник возвращён в активные");
   });
   onClick("staffChangeTariff", () => {
     goTo({ page: "subscription" });
@@ -4117,7 +4172,7 @@
     return `<div class="list-toolbar">
       ${inputSearch({ value: search, input: "staffSearch", id: "staff-search" })}
       ${tabs([{ key: "active", text: "Активные" }, { key: "archive", text: "Архив" }], tab, "staffTab")}
-      ${isTablet() ? `<span class="list-toolbar-spacer"></span>${kitButtonBlack({ text: "Добавить учителя", click: "staffAddTeacher" })}` : kitIconButton({ icon: plusSvg(), click: "staffAddTeacher", dark: true, title: "Добавить учителя" })}
+      ${isTablet() ? `<span class="list-toolbar-spacer"></span>${kitButtonBlack({ text: "Добавить сотрудника", click: "staffAddEmployee" })}` : kitIconButton({ icon: plusSvg(), click: "staffAddEmployee", dark: true, title: "Добавить сотрудника" })}
     </div>
     ${head}
     <div class="teacher-list ${gridColumnsClass()}">${list.map(teacherRow2).join("")}</div>
