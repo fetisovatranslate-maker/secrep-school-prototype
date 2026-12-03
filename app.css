@@ -3443,10 +3443,6 @@ button.side-menu-row {
   margin: 32px 0 0;
 }
 
-.desktop .teacher-list-head.grid > :first-child {
-  padding-inline-start: 52px;
-}
-
 .desktop .teacher-row.grid {
   min-height: 80px;
   padding:16px 20px;
