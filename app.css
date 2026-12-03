@@ -1814,10 +1814,16 @@ button.side-menu-row {
   flex: 1;
 }
 
-.group-card-archived {
+.group-card-actions {
   display: flex;
-  justify-content: flex-end;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
   margin-top: 16px;
+}
+
+.group-card-actions > .kit-row {
+  margin-inline-start: auto;
   font-size: 15px;
   font-weight: 600;
 }

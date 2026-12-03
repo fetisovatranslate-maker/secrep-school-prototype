@@ -3863,8 +3863,10 @@
     </div>
     ${opened ? `<div class="group-card-body">
           <div class="group-card-grid">${group.members.filter((member) => group.archived || archivedShown.has(group.id) || !member.inactive).map((m) => memberCard(m.studentId, m.lessonsBalance)).join("")}</div>
-          ${kitButtonWhite({ text: group.archived ? "Восстановить группу" : "Отправить группу в архив", click: "groupArchiveAsk", data: { id: group.id } })}
-          <div class="group-card-archived">${switcherRow({ click: "groupArchivedToggle", data: { id: group.id }, content: "Показать архивных", control: modernSwitcher(archivedShown.has(group.id)) })}</div>
+          <div class="group-card-actions">
+            ${kitButtonWhite({ text: group.archived ? "Восстановить группу" : "Отправить группу в архив", click: "groupArchiveAsk", data: { id: group.id } })}
+            ${switcherRow({ click: "groupArchivedToggle", data: { id: group.id }, content: "Показать архивных", control: modernSwitcher(archivedShown.has(group.id)) })}
+          </div>
         </div>` : ""}
   </div>`;
   }
