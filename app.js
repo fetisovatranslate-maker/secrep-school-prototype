@@ -2095,11 +2095,11 @@
     requestRender();
   });
   function employeeRoleChoices(role) {
-    return `<fieldset class="employee-role"><legend>Роль сотрудника</legend>
+    return `<div class="form-section" role="group" aria-labelledby="employee-role-heading"><h4 id="employee-role-heading">Роль сотрудника</h4>
       <div class="employee-role-options">${[["teacher", "Учитель"], ["admin", "Администратор"]].map(([value, name]) =>
-        `<label class="employee-role-option"><input class="employee-role-radio" type="radio" name="employee-role" value="${value}" data-input="employeeRole" data-field="employee-role-${value}" ${role === value ? "checked" : ""}>${name}</label>`
+        `<label class="employee-role-option"><span class="employee-role-control"><input class="employee-role-radio" type="radio" name="employee-role" value="${value}" data-input="employeeRole" data-field="employee-role-${value}" ${role === value ? "checked" : ""}><span aria-hidden="true">${checkbox(role === value)}</span></span>${name}</label>`
       ).join("")}</div>
-    </fieldset>`;
+    </div>`;
   }
   onClick("teacherAccessToggle", (el) => {
     if (!activeAccess) {
