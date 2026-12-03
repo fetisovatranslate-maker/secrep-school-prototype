@@ -757,13 +757,6 @@
     "school/windows_get": () => db.windows
   };
   async function mockHandle(action, payload) {
-    if (previewTeacherId !== null) {
-      const employee = findTeacher(previewTeacherId);
-      const pupil = db.students.find((student) => student.id === Number(payload.studentId));
-      if (action !== "school/lesson_add" || !employee.canAddLessons || !isActiveTeacher(employee) || Number(payload.teacherId) !== employee.id || payload.groupId || !pupil?.teacherLinks.some((link) => link.teacherId === employee.id)) {
-        throw new ClientError("Действие недоступно в режиме учителя");
-      }
-    }
     const handler = handlers[action];
     if (!handler) {
       throw new Error(`Нет ручки ${action}`);
