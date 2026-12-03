@@ -4172,11 +4172,13 @@
           ${textArea({ label: "Доп. информация", filledLabel: "Доп. информация", value: infoDraft.comment, input: "tutorInfoField", field: "comment", charsLimit: TEXTAREA_MAX_LENGTH })}
           <div>${kitButtonBlack({ text: "Сохранить", click: "tutorInfoSave", data: { id: current3.id }, secure: true, disabled: !infoDraft.name.trim() })}</div>
         </div>
-        ${current3.archived ? "" : `<div class="danger-block">
+        <div class="danger-block">
           <div class="form-label-strong">Архивирование</div>
-          <div>История занятий и выплат сохранится.</div>
-          <div class="danger-block-actions">${kitButtonSecondaryAlert({ text: "Отправить в архив", click: "tutorArchive", data: { id: current3.id } })}</div>
-        </div>`}`
+          <div>${current3.archived ? "Сотрудник в архиве." : "История занятий и выплат сохранится."}</div>
+          <div class="danger-block-actions">${current3.archived
+            ? kitButtonWhite({ text: "Вернуть из архива", click: "staffRestore", data: { id: current3.id }, secure: true })
+            : kitButtonSecondaryAlert({ text: "Отправить в архив", click: "tutorArchive", data: { id: current3.id } })}</div>
+        </div>`
       };
     });
   }
@@ -4449,7 +4451,8 @@
     const studentsCount = teacherStudents(teacher2.id).length;
     const next = nextLessonsOfTeacher(teacher2.id, 1)[0];
     const nextText = next ? dateTimeShort(next.startMoment) : "—";
-    const actions = tab === "active" ? `${kitButtonWhite({ text: "ДЗ", click: "staffOpenHw", data: { id: teacher2.id } })}${kitIconButton({ icon: goToSvg(), click: "staffOpenTutor", data: { id: teacher2.id }, title: "Открыть карточку" })}` : `${kitButtonWhite({ text: "Вернуть", click: "staffRestore", data: { id: teacher2.id }, secure: true })}${kitIconButton({ icon: goToSvg(), click: "staffOpenTutor", data: { id: teacher2.id }, title: "Открыть карточку" })}`;
+    const homework = teacher2.archived ? "" : kitButtonWhite({ text: "ДЗ", click: "staffOpenHw", data: { id: teacher2.id } });
+    const actions = homework + kitIconButton({ icon: goToSvg(), click: "staffOpenTutor", data: { id: teacher2.id }, title: "Открыть карточку" });
     const name = `<div class="teacher-row-person">${tutorAvatarCircle(teacher2.name, teacher2.hasTgBot)}<div class="teacher-row-name"><div class="name">${esc(teacher2.name)}</div>${teacherStatusLine(teacher2)}</div></div>`;
     if (!showStaffColumns()) {
       return `<div class="teacher-row">
