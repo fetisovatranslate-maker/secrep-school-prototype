@@ -1814,14 +1814,14 @@
   // src/components/avatars.ts
   function avatarCircle(name, options = {}) {
     const size = options.size ?? "l";
-    const badge = options.telegram === void 0 || options.telegram === null ? "" : `<span class="avatar-badge ${options.telegram ? "on" : ""}">${telegramBadgeSvg()}</span>`;
+    const badge = options.telegram === void 0 || options.telegram === null ? "" : `<span class="avatar-badge ${options.telegram ? "on" : ""}"${options.describeTelegram ? ` role="img" aria-label="Telegram ${options.telegram ? "подключён" : "не подключён"}"` : ""}>${telegramBadgeSvg()}</span>`;
     return `<span class="avatar avatar-${size}">${esc(initials(name))}${badge}</span>`;
   }
   function studentAvatarCircle(name, connected, size = "l") {
     return avatarCircle(name, { size, telegram: connected });
   }
-  function tutorAvatarCircle(name, connected, size = "l") {
-    return avatarCircle(name, { size, telegram: connected });
+  function tutorAvatarCircle(name, hasTgBot, size = "l") {
+    return avatarCircle(name, { size, telegram: Boolean(hasTgBot), describeTelegram: true });
   }
   function groupAvatarCircles(names) {
     const shown = names.slice(0, 2).map((name) => avatarCircle(name, { size: "m" })).join("");
@@ -2187,10 +2187,10 @@
     if (employee.status === "waiting") {
       return `<div class="status-connected">Ожидает места <button type="button" class="status-invite" data-click="teacherActivate" data-id="${employee.id}">Активировать</button></div>`;
     }
-    if (employee.connected) return `<div class="status-connected">Активен · Telegram ${employee.hasTgBot ? "подключён" : "не подключён"}</div>`;
+    if (employee.connected) return '<div class="status-connected">Активен</div>';
     const active = isActiveEmployee(employee);
     const label = employee.invited ? "Открыть приглашение" : "Пригласить в SecRep";
-    return `<div class="status-connected">${active ? "Активен · SecRep не подключён" : employee.invited ? "Приглашён" : "Не приглашён"} <button type="button" class="status-invite" data-click="teacherInvite" data-id="${employee.id}">${label}</button></div>`;
+    return `<div class="status-connected">${active ? "Активен " : employee.invited ? "Приглашён " : ""}<button type="button" class="status-invite" data-click="teacherInvite" data-id="${employee.id}">${label}</button></div>`;
   }
   function employeeRoleTags(employee) {
     return roleTag(employee.role) + (employee.role === "admin" && isTeachingEmployee(employee) ? roleTag("teacher") : "");
@@ -2569,7 +2569,7 @@
     openPanel("pickTeacher", () => ({
       title: "Выбрать учителя",
       narrow: true,
-      body: `<div class="pick-list">${activeTeachers().map((t) => switcherRow({ click: "pickTeacher", data: { id: t.id }, content: `<span class="pick-person">${tutorAvatarCircle(t.name, t.connected)}<span class="pick-name">${esc(t.name)}</span><span class="pick-extra">${esc(t.subject ?? "")}</span></span>`, control: radio(currentId === t.id) })).join("")}</div>`
+      body: `<div class="pick-list">${activeTeachers().map((t) => switcherRow({ click: "pickTeacher", data: { id: t.id }, content: `<span class="pick-person">${tutorAvatarCircle(t.name, t.hasTgBot)}<span class="pick-name">${esc(t.name)}</span><span class="pick-extra">${esc(t.subject ?? "")}</span></span>`, control: radio(currentId === t.id) })).join("")}</div>`
     }));
   }
 
@@ -2713,7 +2713,7 @@
   });
   function teacherRow() {
     const teacher2 = draft3.teacherId !== null ? teacherById(draft3.teacherId) : null;
-    const value = teacher2 ? `<button type="button" class="form-value-button" data-click="lessonPickTeacher">${tutorAvatarCircle(teacher2.name, teacher2.connected)}<span>${esc(teacher2.name)}</span></button>` : `<button type="button" class="form-link" data-click="lessonPickTeacher">Выбрать</button>`;
+    const value = teacher2 ? `<button type="button" class="form-value-button" data-click="lessonPickTeacher">${tutorAvatarCircle(teacher2.name, teacher2.hasTgBot)}<span>${esc(teacher2.name)}</span></button>` : `<button type="button" class="form-link" data-click="lessonPickTeacher">Выбрать</button>`;
     return `<div class="form-row"><span>Учитель</span>${value}</div>`;
   }
   function packageBlock(studentId) {
@@ -3109,7 +3109,7 @@
     const stat = (value, label) => `<div class="today-stat"><b>${value}</b><span>${label}</span></div>`;
     const nextRows = next.length ? next.map((lesson) => {
       const teacher2 = teacherById(lesson.teacherId);
-      return `<div class="home-person-row">${teacher2 ? tutorAvatarCircle(teacher2.name, teacher2.connected) : ""}<span class="home-person-name"><span>${esc(teacher2?.name ?? "")}</span><small>${esc(whoOfLesson(lesson))}</small></span><span class="home-person-extra">${timeHm(lesson.startMoment)}–${timeHm(lesson.endMoment)}</span></div>`;
+      return `<div class="home-person-row">${teacher2 ? tutorAvatarCircle(teacher2.name, teacher2.hasTgBot) : ""}<span class="home-person-name"><span>${esc(teacher2?.name ?? "")}</span><small>${esc(whoOfLesson(lesson))}</small></span><span class="home-person-extra">${timeHm(lesson.startMoment)}–${timeHm(lesson.endMoment)}</span></div>`;
     }).join("") : `<div class="home-muted">На${NBSP}сегодня занятий больше нет</div>`;
     return `<div class="home-card">
     ${cardHead(calendarSvg({ size: 18 }), `Сегодня, ${dateShort(DEMO_TODAY)}`, `${count}${NBSP}${plural(count, "занятие", "занятия", "занятий")}`, "blue")}
@@ -3136,7 +3136,7 @@
     const teachers2 = week.byTeacher.slice(0, 4);
     const total = activeTeachers().length;
     const limit = schoolData()?.teachersLimit ?? total;
-    const rows = teachers2.map((row2) => `<button type="button" class="home-person-row" data-click="staffOpenTutor" data-id="${row2.teacher.id}">${tutorAvatarCircle(row2.teacher.name, row2.teacher.connected)}<span class="home-person-name"><span>${esc(row2.teacher.name)}</span><small>${esc(row2.teacher.subject ?? "")}</small></span><span class="home-person-extra">${row2.held}${NBSP}из${NBSP}${row2.planned}</span></button>`).join("");
+    const rows = teachers2.map((row2) => `<button type="button" class="home-person-row" data-click="staffOpenTutor" data-id="${row2.teacher.id}">${tutorAvatarCircle(row2.teacher.name, row2.teacher.hasTgBot)}<span class="home-person-name"><span>${esc(row2.teacher.name)}</span><small>${esc(row2.teacher.subject ?? "")}</small></span><span class="home-person-extra">${row2.held}${NBSP}из${NBSP}${row2.planned}</span></button>`).join("");
     return `<div class="home-card">
     ${cardHead(userSvg({ size: 18 }), "Команда", `${total}${NBSP}из${NBSP}${limit} мест`, "blue")}
     <div><div class="home-card-subtitle">Занятия за${NBSP}неделю</div><div class="home-muted">Проведено из${NBSP}запланированных</div></div>
@@ -4155,7 +4155,7 @@
       return {
         title: current3.name,
         headExtra: cardTabs(teacherId2, "info"),
-        body: `<div class="panel-person">${tutorAvatarCircle(current3.name, current3.connected)}<span class="form-label-strong">${esc(current3.name)}</span></div>
+        body: `<div class="panel-person">${tutorAvatarCircle(current3.name, current3.hasTgBot)}<span class="form-label-strong">${esc(current3.name)}</span></div>
         <div class="form-section">
           <div class="form-access-row"><h4>Подключенные к${NBSP}аккаунту адреса</h4>${kitIconButton({ icon: plusSvg(), click: "teacherInvite", data: { id: current3.id }, title: "Пригласить" })}</div>
           ${current3.email ? `<div><div>${esc(current3.email)}</div><div class="form-hint">${current3.hasTgBot ? `Подключен к${NBSP}Telegram-боту` : `Не${NBSP}подключен к${NBSP}Telegram-боту`}</div></div>` : `<div class="form-hint">Учитель еще не${NBSP}принял приглашение</div>`}
@@ -4234,7 +4234,7 @@
       const list = studentsData().filter((s) => !s.archived && s.name.toLowerCase().includes(query2));
       return {
         title: `${teacher2?.name ?? ""} — ученики`,
-        body: `<div class="panel-person">${teacher2 ? tutorAvatarCircle(teacher2.name, teacher2.connected) : ""}<span class="form-label-strong">${esc(teacher2?.name ?? "")}</span></div>
+        body: `<div class="panel-person">${teacher2 ? tutorAvatarCircle(teacher2.name, teacher2.hasTgBot) : ""}<span class="form-label-strong">${esc(teacher2?.name ?? "")}</span></div>
         <div class="form-access-row"><span class="form-label-strong">Ученики</span>${kitIconButton({ icon: plusSvg(), click: "tutorStudentNew", data: { id: teacherId2 }, dark: true, title: "Новый ученик" })}</div>
         ${inputSearch({ value: studentsSearch, input: "tutorStudentsSearch", id: "tutor-students-search" })}
         <div class="pick-list">${list.map((s) => {
@@ -4356,7 +4356,7 @@
     const studentsOfTeacher = teacherStudents(teacher2.id);
     const groupsOfTeacher = groupsData().filter((g) => !g.archived && g.teacherId === teacher2.id);
     return `<div class="tutor-card">
-    <div class="card-back-head">${kitIconButton({ icon: chevronLeftSvg(), click: "tutorBack", naked: true, title: "Назад" })}${tutorAvatarCircle(teacher2.name, teacher2.connected)}<div class="teacher-row-name"><div class="name">${esc(teacher2.name)}</div>${teacherStatusLine(teacher2)}</div></div>
+    <div class="card-back-head">${kitIconButton({ icon: chevronLeftSvg(), click: "tutorBack", naked: true, title: "Назад" })}${tutorAvatarCircle(teacher2.name, teacher2.hasTgBot)}<div class="teacher-row-name"><div class="name">${esc(teacher2.name)}</div>${teacherStatusLine(teacher2)}</div></div>
     ${bento(teacher2)}
     <div class="section-head"><h2>Ученики</h2>${kitButtonBlack({ text: "Добавить ученика", click: "tutorStudents", data: { id: teacher2.id } })}</div>
     ${studentsOfTeacher.length ? `<div class="cards-grid">${studentsOfTeacher.map((s) => studentCard(s)).join("")}</div>` : emptyState(`У${NBSP}этого учителя пока нет учеников`, "Но можно добавить их, нажав на кнопку «Добавить ученика»")}
@@ -4383,7 +4383,7 @@
     }
     const stub = (text) => ({ text });
     return `<div class="card-back-head wrap">
-      ${kitIconButton({ icon: chevronLeftSvg(), click: "teacherHwBack", naked: true, title: "Назад" })}${tutorAvatarCircle(teacher2.name, teacher2.connected)}
+      ${kitIconButton({ icon: chevronLeftSvg(), click: "teacherHwBack", naked: true, title: "Назад" })}${tutorAvatarCircle(teacher2.name, teacher2.hasTgBot)}
       <div class="teacher-row-name"><div class="name">${esc(teacher2.name)}</div><div class="status-connected">Домашние задания</div></div>
       <span class="list-toolbar-spacer"></span>
       ${isTablet() ? tabs([{ key: "current", text: "Текущие" }, { key: "checked", text: "Проверенные" }, { key: "templates", text: "Шаблоны" }], "current", "pageStub") : ""}
@@ -4447,7 +4447,7 @@
     const next = nextLessonsOfTeacher(teacher2.id, 1)[0];
     const nextText = next ? dateTimeShort(next.startMoment) : "—";
     const actions = tab === "active" ? `${kitButtonWhite({ text: "ДЗ", click: "staffOpenHw", data: { id: teacher2.id } })}${kitIconButton({ icon: goToSvg(), click: "staffOpenTutor", data: { id: teacher2.id }, title: "Открыть карточку" })}` : `${kitButtonWhite({ text: "Вернуть", click: "staffRestore", data: { id: teacher2.id }, secure: true })}${kitIconButton({ icon: goToSvg(), click: "staffOpenTutor", data: { id: teacher2.id }, title: "Открыть карточку" })}`;
-    const name = `<div class="teacher-row-person">${tutorAvatarCircle(teacher2.name, teacher2.connected)}<div class="teacher-row-name"><div class="name">${esc(teacher2.name)}</div>${teacherStatusLine(teacher2)}</div></div>`;
+    const name = `<div class="teacher-row-person">${tutorAvatarCircle(teacher2.name, teacher2.hasTgBot)}<div class="teacher-row-name"><div class="name">${esc(teacher2.name)}</div>${teacherStatusLine(teacher2)}</div></div>`;
     if (!isDesktop()) {
       return `<div class="teacher-row">
       ${name}
@@ -4871,7 +4871,7 @@
       const toTeacher = teacher2.rate - (teacher2.commissionType === "percent" ? Math.round(teacher2.rate * teacher2.commissionValue / 100) : teacher2.commissionValue);
       const next = lessonsData().filter((l) => l.teacherId === teacher2.id && l.studentId === student2.id && !l.completed && !l.cancelled && !l.needsTeacher).sort((a, b) => a.startMoment.getTime() - b.startMoment.getTime())[0];
       return `<div class="link-card">
-        <div class="link-card-head">${tutorAvatarCircle(teacher2.name, teacher2.connected)}<div class="link-card-name"><div class="name">${esc(teacher2.name)}</div><div class="status-connected">${esc(teacher2.subject ?? "")}</div></div>
+        <div class="link-card-head">${tutorAvatarCircle(teacher2.name, teacher2.hasTgBot)}<div class="link-card-name"><div class="name">${esc(teacher2.name)}</div><div class="status-connected">${esc(teacher2.subject ?? "")}</div></div>
           ${kitIconButton({ icon: pencilSvg(), click: "studentTeacherEdit", data: { student: student2.id, teacher: teacher2.id }, naked: true, title: "Изменить стоимость" })}${kitIconButton({ icon: trashSvg(), click: "studentTeacherRemove", data: { student: student2.id, teacher: teacher2.id }, naked: true, title: "Удалить связь" })}</div>
         <div class="link-card-row"><span>Ученик платит</span><b>${moneyToString(link.price)}/${link.priceMinutes ?? student2.priceMinutes}${NBSP}мин</b></div>
         <div class="link-card-row"><span>Остаток по абонементам</span><b>${student2.packages.filter((entry) => entry.teacherId === link.teacherId).reduce((sum, entry) => sum + Math.max(0, entry.total - entry.used), 0)}</b></div>
