@@ -3916,6 +3916,7 @@ button.side-menu-row {
 
 .package-cards {
   display: flex;
+  isolation: isolate;
   overflow-x: auto;
   min-width: 0;
 }
@@ -3936,6 +3937,10 @@ button.side-menu-row {
   gap:12px;
   margin-right: -24px;
   position: relative;
+}
+
+.package-card:first-child {
+  z-index: 1;
 }
 
 .package-card + .package-card {
