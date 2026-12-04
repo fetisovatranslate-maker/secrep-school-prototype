@@ -1816,7 +1816,6 @@
     { key: "students", icon: () => graduationHatSvg({ size: 40 }) }
   ];
   var SECTION_NAMES = { home: "Главная", notifications: "Уведомления", pay: "Пэй" };
-  var notificationTab = "admin";
   var notificationSettings = {
     adminTeacherJoined: true,
     adminTeacherBot: true,
@@ -1858,17 +1857,13 @@
     notificationSettings[key] = !notificationSettings[key];
     requestRender();
   });
-  onClick("notificationTab", (el) => {
-    notificationTab = dataOf(el, "key");
-    requestRender();
-  });
   onClick("notificationPaymentPreview", (el) => {
     const student2 = studentById(Number(dataOf(el, "id")));
     if (!student2 || !student2.connected) return;
     openPanel("notification-payment-preview", () => ({
       title: "Напомнить об оплате",
       narrow: true,
-      body: `<div class="notification-settings-stack"><p>Получатель: <strong>${esc(student2.name)}</strong></p><p>Школа: ${esc(schoolData()?.name ?? "")}</p><p class="form-hint">Демонстрация отправки. Прототип не отправляет реальные сообщения.</p><div class="notification-settings">${esc(notificationPaymentText(student2))}</div></div>`,
+      body: `<div class="notification-settings-stack notification-payment-preview"><p>Получатель: <strong>${esc(student2.name)}</strong></p><p>Школа: ${esc(schoolData()?.name ?? "")}</p><p class="form-hint">Демонстрация отправки. Прототип не отправляет реальные сообщения.</p><div class="notification-settings">${esc(notificationPaymentText(student2))}</div></div>`,
       foot: `${kitButtonBlack({ text: "Отправить напоминание", click: "notificationPaymentSend", data: { id: student2.id }, full: true })}${kitButtonWhite({ text: "Отменить", click: "panelClose", full: true })}`
     }));
   });
@@ -3136,10 +3131,13 @@
       };
     });
   }
+  function notificationHelpIcon() {
+    return svg(24, `<path d="M12 19H12.01M8.21704 7.69689C8.75753 6.12753 10.2471 5 12 5C14.2091 5 16 6.79086 16 9C16 10.6565 14.9931 12.0778 13.558 12.6852C12.8172 12.9988 12.4468 13.1556 12.3172 13.2767C12.1629 13.4209 12.1336 13.4651 12.061 13.6634C12 13.8299 12 14.0866 12 14.6L12 16" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke="currentColor"/>`, { size: 20 });
+  }
   function notificationActions() {
-    return `<div class="notification-actions notification-school-actions">
-      <button type="button" class="notification-action notification-action-payment" data-click="notificationAction" data-key="payment"><span>Напомнить об оплате</span><span class="notification-payment-icon">${bellSvg({ size: 24 })}</span></button>
-      <button type="button" class="notification-action notification-action-info" aria-label="Информация об уведомлениях" data-click="notificationAction" data-key="info">${questionCircleSvg({ size: 24 })}</button>
+    return `<div class="notification-actions">
+      ${kitButtonBlack({ text: "Напомнить об оплате", click: "notificationAction", data: { key: "payment" }, iconAfter: bellSmallSvg({ size: 18 }), full: true })}
+      ${kitIconButton({ icon: notificationHelpIcon(), title: "Информация об уведомлениях", click: "notificationAction", data: { key: "info" } })}
     </div>`;
   }
   function schoolAdminNotifications() {
@@ -3167,14 +3165,10 @@
       mainLabel: "Уведомления",
       content: `<div class="notification-page">
         ${notificationActions()}
-        <div class="notification-mobile-view">
-          ${tabs([{ key: "admin", text: "Администраторам" }, { key: "teacher", text: "Преподавателям" }, { key: "students", text: "Ученикам" }], notificationTab, "notificationTab")}
-          <div class="notification-mobile-content">${notificationTab === "admin" ? schoolAdminNotifications() : schoolNotificationColumn(notificationTab === "students" ? "student" : "teacher")}</div>
-        </div>
-        <div class="notification-desktop-grid">
-          <div class="notification-desktop-column notification-admin-column">${schoolAdminNotifications()}</div>
-          <div class="notification-desktop-column">${schoolNotificationColumn("teacher")}</div>
-          <div class="notification-desktop-column">${schoolNotificationColumn("student")}</div>
+        <div class="notification-feed">
+          <section class="notification-column-section">${schoolAdminNotifications()}</section>
+          <section class="notification-column-section">${schoolNotificationColumn("teacher")}</section>
+          <section class="notification-column-section">${schoolNotificationColumn("student")}</section>
         </div>
       </div>`
     });
