@@ -3896,6 +3896,10 @@ button.side-menu-row {
   padding-left:0;
 }
 
+.student-page {
+  --student-side-width: 320px;
+}
+
 .student-main {
   margin-top: 40px;
 }
@@ -4032,7 +4036,7 @@ button.side-menu-row {
 }
 
 .tablet .package-add {
-  flex: 0 0 320px;
+  flex: 0 0 var(--student-side-width);
   border-top: 1px solid var(--grey-300);
   border-bottom: 0;
   border-radius: 0 var(--radius-standard) 0 0;
@@ -4100,7 +4104,7 @@ button.side-menu-row {
 }
 
 .desktop .student-side {
-  flex: 0 0 320px;
+  flex: 0 0 var(--student-side-width);
   border-top: 1px solid var(--grey-300);
   border-radius: 0 0 var(--radius-standard) 0;
 }
@@ -4247,8 +4251,8 @@ button.side-menu-row {
   font-weight: 600;
 }
 
-.student-lower {
-  max-width: 828px;
+.desktop .student-lower {
+  width: calc(100% - var(--student-side-width));
 }
 
 .stats-box {
