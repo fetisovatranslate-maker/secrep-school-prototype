@@ -3336,7 +3336,8 @@
   var HOUR_TO = 16;
   var ROW_HEIGHT = 112;
   var scheduleDisplayMode = "week";
-  var scheduleDayIndex = (DEMO_TODAY.getDay() + 6) % 7;
+  var scheduleDayIndex = Array.from({ length: 7 }, (_, index) => addDays(weekStart(), index)).findIndex((day) => sameDay(day, DEMO_TODAY));
+  if (scheduleDayIndex < 0) scheduleDayIndex = 0;
   onClick("scheduleWeek", (el) => {
     const delta = Number(dataOf(el, "delta"));
     if (scheduleDisplayMode === "week") {
