@@ -2878,7 +2878,7 @@
       ${checkbox(deal.done)}
       <span class="today-row-text"><span class="today-row-title">${esc(deal.title)}</span><span class="today-row-time">${timeHm(deal.startMoment)}–${timeHm(deal.endMoment)}</span></span>
     </div>`).join("");
-    const empty = `<div class="home-muted">Дел на${NBSP}сегодня нет. Добавьте, чтобы ничего не${NBSP}забыть</div>`;
+    const empty = `<div class="home-muted">Заметок на${NBSP}сегодня нет. Добавьте, чтобы ничего не${NBSP}забыть</div>`;
     return `<section class="today-section">
     <div class="today-section-head"><h3 class="display">Заметки на${NBSP}сегодня</h3>${kitIconButton({ icon: plusSvg(), click: "homeDealAdd", title: "Добавить заметку" })}</div>
     <div class="today-list">${rows || empty}</div>
