@@ -722,7 +722,7 @@
     "school/deal_done_set": (payload) => {
       const row2 = db.deals.find((d) => d.id === num(payload, "id"));
       if (!row2) {
-        throw new ClientError("Дело не найдено");
+        throw new ClientError("Заметка не найдена");
       }
       row2.done = Boolean(payload.done);
       return { success: true };
@@ -2306,7 +2306,7 @@
   }
 
   // src/pages/schedule/common/scheduleState.ts
-  var MODE_NAMES = { lessons: "Занятия", deals: "Дела", windows: "Окна" };
+  var MODE_NAMES = { lessons: "Занятия", deals: "Заметки", windows: "Окна" };
   var state = { weekOffset: 0, mode: "lessons", modeOpen: false, editTeacherId: null, editWindows: [], windowMinutes: 60 };
   function scheduleState() {
     return state;
@@ -2454,14 +2454,14 @@
     closeAllPanels();
     showWeekOf(start2);
     setMode("deals");
-    showSuccess("Дело добавлено");
+    showSuccess("Заметка добавлена");
   });
   function openAddDealPanel() {
     draft2 = emptyDraft2();
     openPanel("addDeal", () => {
       const remind = (who) => `<button type="button" class="form-row form-row-button" data-click="pageStub" data-text="Настройка напоминаний как в базовом SecRep"><span>Напомнить ${who}</span><span class="form-hint">По${NBSP}умолчанию</span></button>`;
       return {
-        title: "Добавить дело",
+        title: "Добавить заметку",
         narrow: true,
         body: `<div class="form-stack">
         ${input({ label: "Название*", filledLabel: "Название", value: draft2.title, input: "dealField", field: "title", maxlength: NAME_MAX_LENGTH })}
@@ -2880,9 +2880,9 @@
     </div>`).join("");
     const empty = `<div class="home-muted">Дел на${NBSP}сегодня нет. Добавьте, чтобы ничего не${NBSP}забыть</div>`;
     return `<section class="today-section">
-    <div class="today-section-head"><h3 class="display">Дела на${NBSP}сегодня</h3>${kitIconButton({ icon: plusSvg(), click: "homeDealAdd", title: "Добавить дело" })}</div>
+    <div class="today-section-head"><h3 class="display">Заметки на${NBSP}сегодня</h3>${kitIconButton({ icon: plusSvg(), click: "homeDealAdd", title: "Добавить заметку" })}</div>
     <div class="today-list">${rows || empty}</div>
-    <div class="today-section-bottom">${kitButtonWhite({ text: `Дела на${NBSP}неделю`, click: "homeDealsWeek" })}</div>
+    <div class="today-section-bottom">${kitButtonWhite({ text: `Заметки на${NBSP}неделю`, click: "homeDealsWeek" })}</div>
   </section>`;
   }
   function seatsPromo() {
@@ -3387,7 +3387,7 @@
     openEditLessonPanel(Number(dataOf(el, "id")));
   });
   onClick("scheduleDeal", () => {
-    showInfo(`Карточка дела пока не${NBSP}нарисована`);
+    showInfo(`Карточка заметки пока не${NBSP}нарисована`);
   });
   onClick("scheduleWindow", (el) => {
     const state2 = scheduleState();
