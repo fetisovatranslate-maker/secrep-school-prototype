@@ -4760,6 +4760,14 @@ button.side-menu-row {
 .account-menu button:focus-visible, .subscription-page button:focus-visible { outline: 2px solid var(--violet-500); outline-offset: 2px; }
 .account-detail-list { display: flex; flex-direction: column; gap: 20px; overflow-wrap: anywhere; }
 .account-detail-list h2 { font-size: 20px; font-weight: 600; }
+@media (max-width: 743px) {
+  .panel-foot:has([data-click="schoolUpgradeReview"]) {
+    flex-direction: column;
+  }
+  .panel-foot:has([data-click="schoolUpgradeReview"]) .kit-button {
+    flex: none;
+  }
+}
 .subscription-page { display: flex; flex-direction: column; gap: 32px; min-width: 0; }
 .subscription-heading { display: flex; flex-direction: column; gap: 8px; }
 .subscription-heading h1 { font-size: 24px; font-weight: 600; line-height: 1.3; }
