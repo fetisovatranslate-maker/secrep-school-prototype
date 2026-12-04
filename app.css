@@ -3951,7 +3951,8 @@ button.side-menu-row {
 }
 
 .package-card.violet {
-  background: var(--blue-300);
+  background: var(--violet-500);
+  color: var(--white);
 }
 
 .package-card.pink {
