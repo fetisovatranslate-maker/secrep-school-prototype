@@ -3335,8 +3335,17 @@
   var HOUR_FROM = 8;
   var HOUR_TO = 16;
   var ROW_HEIGHT = 112;
+  var scheduleDisplayMode = "week";
+  var scheduleDayIndex = (DEMO_TODAY.getDay() + 6) % 7;
   onClick("scheduleWeek", (el) => {
-    shiftWeek(Number(dataOf(el, "delta")));
+    const delta = Number(dataOf(el, "delta"));
+    if (scheduleDisplayMode === "week") {
+      shiftWeek(delta);
+      return;
+    }
+    const next = scheduleDayIndex + delta;
+    scheduleDayIndex = (next + 7) % 7;
+    shiftWeek(Math.floor(next / 7));
   });
   onClick("scheduleModeMenu", () => {
     toggleModeMenu();
@@ -3480,7 +3489,32 @@
       };
     });
   }
-  function dayColumn(day) {
+  function compactWeekEvents(entries, day) {
+    const groups = [];
+    let end = -Infinity;
+    for (const event of entries) {
+      if (event.start >= end - EPSILON || groups.length === 0) groups.push([]);
+      groups.at(-1).push(event);
+      end = Math.max(end, event.start + event.duration);
+    }
+    return groups.map((group) => {
+      const start = group[0].start;
+      const end = Math.max(...group.map((event) => event.start + event.duration));
+      const shown = group.slice(0, 2);
+      const hidden = group.length - shown.length;
+      const height = (end - start) * ROW_HEIGHT;
+      const row = (height - (hidden ? 16 : 0)) / shown.length;
+      if (row < 22 && group.length > 1) {
+        return compactEventCount(day, start, end, group.length, start, (end - start));
+      }
+      const cards = shown.map((event, index) => event.item.html(eventStyle(start + index * row / ROW_HEIGHT, row / ROW_HEIGHT, 0, 1), true)).join("");
+      return cards + (hidden ? compactEventCount(day, start, end, hidden, end - 16 / ROW_HEIGHT, 16 / ROW_HEIGHT) : "");
+    }).join("");
+  }
+  function compactEventCount(day, start, end, count, top, duration) {
+    return `<button type="button" class="cal-event-count" style="${eventStyle(top, duration, 0, 1)}" data-click="scheduleTimeList" data-day="${day.getTime()}" data-start="${start}" data-end="${end}" aria-label="Занятия в это время">+${count}</button>`;
+  }
+  function dayColumn(day, compact) {
     const editing = scheduleState().editTeacherId !== null;
     const hours = HOUR_TO - HOUR_FROM;
     const schedule = scheduleState().mode === "lessons";
@@ -3495,24 +3529,27 @@
       return false;
     });
     const extra = Array.from(overflow, ([hour, count]) => `<button type="button" class="cal-event lesson-blue" style="${eventStyle(hour, 1, 2, 3)}" data-click="scheduleTimeList" data-day="${day.getTime()}" data-start="${hour}" data-end="${hour + 1}">Ещё ${count}</button>`).join("");
-    const events = visible.map((placed) => {
+    const events = compact && schedule ? compactWeekEvents(entries, day) : visible.map((placed) => {
       const lanes = schedule ? Math.min(placed.lanes, 3) : placed.lanes;
-      return placed.item.html(eventStyle(placed.start, placed.duration, placed.lane, lanes), lanes >= 3 || !isTablet());
+      return placed.item.html(eventStyle(placed.start, placed.duration, placed.lane, lanes), lanes >= 3 || compact);
     }).join("") + extra;
     const slots = editing ? Array.from({ length: hours }, (_, k) => `<button type="button" class="cal-slot" style="top:${k * ROW_HEIGHT + 2}px;height:${ROW_HEIGHT - 4}px" data-click="scheduleSlot" data-day="${day.getTime()}" data-hour="${HOUR_FROM + k}" aria-label="Добавить окно"></button>`).join("") : "";
     const lines = Array.from({ length: hours + 1 }, (_, k) => `<div class="cal-line" style="top:${k * ROW_HEIGHT}px"></div>`).join("");
     return `<div class="cal-column" style="height:${hours * ROW_HEIGHT}px">${lines}${slots}${events}</div>`;
   }
   function calendar() {
-    const days = Array.from({ length: 7 }, (_, i) => addDays(weekStart(), i));
+    const days = Array.from({ length: 7 }, (_, index) => addDays(weekStart(), index));
+    const single = scheduleDisplayMode === "day";
+    const columns = single ? [days[scheduleDayIndex]] : days;
+    const compact = !isTablet() && !single;
     const hours = HOUR_TO - HOUR_FROM;
-    const head = days.map((day, i) => `<div class="cal-day ${sameDay(day, DEMO_TODAY) ? "today" : ""}"><span class="cal-day-num">${day.getDate()}</span><span>${WEEK_DAYS[i] ?? ""}</span></div>`).join("");
+    const head = days.map((day, index) => `<button type="button" class="cal-day ${sameDay(day, DEMO_TODAY) ? "today" : ""} ${single && index === scheduleDayIndex ? "selected" : ""}" data-click="scheduleDayChoice" data-key="${index}" aria-label="${esc(dateFull(day))}" ${single && index === scheduleDayIndex ? 'aria-current="date"' : ""}><span class="cal-day-num">${day.getDate()}</span><span>${WEEK_DAYS[index]}</span></button>`).join("");
     const times = Array.from({ length: hours }, (_, k) => `<span class="cal-time" style="top:${k * ROW_HEIGHT}px">${String(HOUR_FROM + k).padStart(2, "0")}:00</span>`).join("");
     const dots = Array.from({ length: hours }, (_, k) => `<i style="top:${k * ROW_HEIGHT - 3}px"></i>`).join("");
-    return `<div class="cal">
-    <div class="cal-head"><span></span>${head}</div>
-    <div class="cal-body"><div class="cal-times">${times}<div class="cal-axis">${dots}</div></div>${days.map(dayColumn).join("")}</div>
-  </div>`;
+    return `<div class="cal ${single ? "single-day" : ""}">
+      <div class="cal-head"><span></span>${head}</div>
+      <div class="cal-body"><div class="cal-times">${times}<div class="cal-axis">${dots}</div></div>${columns.map((day) => dayColumn(day, compact)).join("")}</div>
+    </div>`;
   }
   function chip(teacher2, on) {
     return `<button type="button" class="schedule-chip lesson-${teacher2.colorId} ${on ? "on" : ""}" data-click="scheduleChip" data-id="${teacher2.id}"><span class="schedule-chip-dot"></span>${esc(teacher2.name)}</button>`;
@@ -3534,18 +3571,21 @@
   </div>`;
   }
   function views() {
-    return `<div class="schedule-views">
-    ${kitIconButton({ icon: calendarGridSvg(), click: "pageStub", data: { text: `Вид «месяц» пока не${NBSP}нарисован` }, naked: true, title: "Месяц" })}
-    <span class="schedule-views-active">${calendarSvg()}</span>
-    ${kitIconButton({ icon: calendarDaySvg(), click: "scheduleDisplay", data: { key: "day" }, naked: true, title: "День" })}
-  </div>`;
+    const buttons = [
+      { key: "week", title: "Неделя", icon: calendarGridSvg() },
+      { key: "day", title: "День", icon: calendarDaySvg() }
+    ].map(({ key, title, icon }) => `<button type="button" class="kit-icon-button naked" aria-label="${title}" title="${title}" aria-pressed="${scheduleDisplayMode === key}" data-click="scheduleDisplay" data-key="${key}">${icon}</button>`).join("");
+    const month = kitIconButton({ icon: calendarSvg(), click: "pageStub", data: { text: `Вид «месяц» пока не${NBSP}нарисован` }, naked: true, title: "Месяц" });
+    return `<div class="schedule-views" role="group" aria-label="Вид календаря">${buttons}${month}</div>`;
   }
   function weekNav() {
+    const single = scheduleDisplayMode === "day";
+    const label = single ? dateFull(addDays(weekStart(), scheduleDayIndex)) : weekLabel(weekStart());
     return `<span class="week-nav">
-    ${kitIconButton({ icon: chevronLeftSvg({ size: 16 }), click: "scheduleWeek", data: { delta: -1 }, naked: true, small: true, title: "Предыдущая неделя" })}
-    <span class="week-nav-label">${weekLabel(weekStart())}</span>
-    ${kitIconButton({ icon: chevronRightSvg({ size: 16 }), click: "scheduleWeek", data: { delta: 1 }, naked: true, small: true, title: "Следующая неделя" })}
-  </span>`;
+      ${kitIconButton({ icon: chevronLeftSvg({ size: 16 }), click: "scheduleWeek", data: { delta: -1 }, naked: true, small: true, title: single ? "Предыдущий день" : "Предыдущая неделя" })}
+      <span class="week-nav-label">${esc(label)}</span>
+      ${kitIconButton({ icon: chevronRightSvg({ size: 16 }), click: "scheduleWeek", data: { delta: 1 }, naked: true, small: true, title: single ? "Следующий день" : "Следующая неделя" })}
+    </span>`;
   }
   function toolbar() {
     const state2 = scheduleState();
@@ -3631,14 +3671,13 @@
       }).join("")}</div>`
     }));
   });
-  var scheduleListMode = null;
-  var scheduleDayIndex = (DEMO_TODAY.getDay() + 6) % 7;
   onClick("scheduleDisplay", (el) => {
-    scheduleListMode = dataOf(el, "key") === "day";
+    scheduleDisplayMode = dataOf(el, "key") === "day" ? "day" : "week";
     requestRender();
   });
   onClick("scheduleDayChoice", (el) => {
     scheduleDayIndex = Number(dataOf(el, "key"));
+    scheduleDisplayMode = "day";
     requestRender();
   });
   onClick("scheduleTimeList", (el) => {
@@ -3650,16 +3689,17 @@
       body: `<div class="form-section">${scheduleLessonList(lessonsData().filter((lesson) => !lesson.cancelled && lessonActive(lesson) && sameDay(lesson.startMoment, day) && hoursOfDay(lesson.startMoment) < end && hoursOfDay(lesson.endMoment) > start))}</div>`
     }));
   });
-  function dayAgenda() {
-    const days = Array.from({ length: 7 }, (_, index) => addDays(weekStart(), index));
-    const entries = lessonsData().filter((lesson) => !lesson.cancelled && lessonActive(lesson) && sameDay(lesson.startMoment, days[scheduleDayIndex])).sort((left, right) => left.startMoment - right.startMoment);
-    return `<div class="form-section">${tabs(days.map((day, index) => ({ key: String(index), text: WEEK_DAYS[index] })), String(scheduleDayIndex), "scheduleDayChoice", { stretch: true })}${denseScheduleDemo && scheduleDayIndex === 0 ? kitButtonWhite({ text: "10:00 · 15 параллельных занятий", click: "scheduleDenseList" }) : ""}${scheduleLessonList(entries)}</div>`;
-  }
   function schedulePage() {
+    const lessons = scheduleState().mode === "lessons";
+    const editing = scheduleState().editTeacherId !== null;
+    const unassigned = lessons && lessonsData().some((lesson) => lesson.needsTeacher)
+      ? kitButtonWhite({ text: "Требуется назначить учителя", click: "reviewUnassigned" })
+      : "";
+    const demo = lessons ? kitButtonLink({ text: denseScheduleDemo ? "Вернуться к обычной нагрузке" : "Демо · 15 преподавателей", click: "scheduleDenseDemo" }) : "";
     return page({
       activeMenu: "schedule",
       title: "Расписание",
-      content: `<div class="schedule">${toolbar()}${chips()}${scheduleState().mode === "lessons" ? `<div class="form-section">${lessonsData().some((lesson) => lesson.needsTeacher) ? kitButtonWhite({ text: "Требуется назначить учителя", click: "reviewUnassigned" }) : ""}${kitButtonLink({ text: denseScheduleDemo ? "Вернуться к обычной нагрузке" : "Демо · 15 преподавателей", click: "scheduleDenseDemo" })}${tabs([{ key: "day", text: "День" }, { key: "week", text: "Неделя" }], (scheduleListMode ?? !isTablet()) ? "day" : "week", "scheduleDisplay")}${(scheduleListMode ?? !isTablet()) ? dayAgenda() : calendar()}</div>` : calendar()}</div>`
+      content: `<div class="schedule ${editing ? "editing-windows" : ""}">${toolbar()}${chips()}${unassigned}<div class="schedule-demo">${demo}</div>${calendar()}</div>`
     });
   }
 

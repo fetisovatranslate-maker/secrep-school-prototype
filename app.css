@@ -4382,14 +4382,8 @@ button.side-menu-row {
   height: 32px;
 }
 
-.schedule-views-active {
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
+.schedule-views button[aria-pressed="true"] {
   background: var(--surface-base);
-  display: flex;
-  align-items: center;
-  justify-content: center;
 }
 
 .schedule-views .svg-icon {
@@ -4807,4 +4801,54 @@ button.side-menu-row {
   .account-dialog { padding: 72px 16px 16px; }
   .subscription-compare-grid { grid-template-columns: 1fr; }
   .subscription-plan-head, .subscription-plan-features, .subscription-comparison, .subscription-current { padding: 20px; }
+}
+
+/* Schedule views share the time grid across viewport sizes. */
+.cal.single-day .cal-body {
+  grid-template-columns: 56px minmax(0, 1fr);
+}
+
+.cal-day.selected .cal-day-num {
+  box-shadow: inset 0 0 0 1px var(--surface-active);
+}
+
+.cal-event-count {
+  position: absolute;
+  z-index: 1;
+  min-height: 16px;
+  color: var(--text-secondary);
+  font-size: 10px;
+  line-height: 1;
+}
+
+.schedule-demo:empty {
+  display: none;
+}
+
+@media (max-width: 743px) {
+  .schedule:not(.editing-windows) .schedule-chips,
+  .schedule-demo {
+    display: none;
+  }
+
+  .schedule .cal-head,
+  .schedule .cal-body {
+    grid-template-columns: 46px repeat(7, minmax(0, 1fr));
+  }
+
+  .schedule .cal.single-day .cal-body {
+    grid-template-columns: 46px minmax(0, 1fr);
+  }
+
+  .schedule .cal-axis {
+    left: 44px;
+  }
+
+  .schedule .cal-event.narrow {
+    padding: 2px;
+  }
+
+  .schedule .week-nav {
+    gap: 0;
+  }
 }
