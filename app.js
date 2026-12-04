@@ -1980,10 +1980,48 @@
     if (!plan || (plan.limit < activeTeachers().length || plan.adminLimit < activeAdminCount())) {
       showInfo("На этом тарифе недостаточно мест для преподавателей школы"); return;
     }
+    openSchoolSubscriptionReview(plan);
+  });
+  function nextSchoolPlan(extraTeachers, extraAdmins) {
+    const current = TARIFFS.find(plan => plan.name === schoolData()?.tariffName) ?? TARIFFS[0];
+    const teachersNeeded = activeTeachers().length + extraTeachers;
+    const adminsNeeded = activeAdminCount() + extraAdmins;
+    return TARIFFS.find(plan =>
+      plan.price > current.price && plan.limit >= teachersNeeded && plan.adminLimit >= adminsNeeded
+    );
+  }
+  onClick("schoolUpgradeOffer", el => {
+    const extraTeachers = dataOf(el, "teachers") === "1" ? 1 : 0;
+    const extraAdmins = dataOf(el, "admins") === "1" ? 1 : 0;
+    const plan = nextSchoolPlan(extraTeachers, extraAdmins);
+    if (!plan) {
+      closeAllPanels();
+      goTo({ page: "subscription" });
+      return;
+    }
+    const currentName = esc(schoolData()?.tariffName ?? TARIFFS[0].name);
+    const planName = esc(plan.name);
+    openPanel("school-upgrade-offer", () => ({
+      title: `Подключите тариф «${plan.name}»`,
+      narrow: true,
+      body: `<div class="account-detail-list"><h2>Вы достигли лимита тарифа</h2>
+        <p>На тарифе «${currentName}» нет свободных мест для нового сотрудника. Перейдите на «${planName}», чтобы расширить команду. Ученики и расписание сохранятся.</p>
+        <div class="subscription-summary-line"><span>Стоимость</span><strong>${moneyToString(plan.price)} / месяц</strong></div>
+        <p>Места для учителей — ${plan.limit}</p><p>Места для администраторов — ${plan.adminLimit}</p></div>`,
+      foot: `${kitButtonDarkViolet({ text: `Перейти на «${plan.name}»`, click: "schoolUpgradeReview", data: { teachers: extraTeachers, admins: extraAdmins }, full: true })}${kitButtonWhite({ text: "Отменить", click: "panelClose", full: true })}`
+    }));
+  });
+  onClick("schoolUpgradeReview", el => {
+    const plan = nextSchoolPlan(Number(dataOf(el, "teachers")), Number(dataOf(el, "admins")));
+    closeAllPanels();
+    goTo({ page: "subscription" });
+    if (plan) openSchoolSubscriptionReview(plan);
+  });
+  function openSchoolSubscriptionReview(plan) {
     selectedSchoolPlan = plan;
     subscriptionPaymentState = "review";
     openPanel("school-subscription-payment", schoolSubscriptionPaymentPanel);
-  });
+  }
   function schoolSubscriptionPaymentPanel() {
     const plan = selectedSchoolPlan;
     const failed = subscriptionPaymentState === "failed";
@@ -2247,6 +2285,7 @@
     bindTeacherDraft(current3.rate, current3.access);
     const teaches = isTeachingEmployee(current3.access);
     const isAdmin = current3.access.role === "admin";
+    const limitMessage = seatError(current3.access);
     return {
       title: current3.teacherOnly ? "Добавить учителя" : "Новый сотрудник",
       body: `<div class="form-section"><h4>Имя сотрудника</h4><div class="form-name-row">${input({ label: "Имя*", filledLabel: "Имя", value: current3.firstName, input: "addTeacherField", field: "firstName", maxlength: NAME_MAX_LENGTH })}${input({ label: "Фамилия", value: current3.lastName, input: "addTeacherField", field: "lastName", maxlength: NAME_MAX_LENGTH })}</div></div>
@@ -2254,7 +2293,8 @@
         ${employeeRoleChoices(current3.access.role)}
         ${isAdmin ? switcherRow({ click: "addEmployeeTeachingToggle", content: "Также ведёт занятия", control: modernSwitcher(teaches) }) : ""}
       </div>`}
-      ${seatError(current3.access) ? `<div class="form-hint" role="status">${esc(seatError(current3.access))}. Карточку можно создать. Доступ откроется после принятия приглашения и освобождения места.</div>` : ""}
+      ${limitMessage ? `<div class="form-hint" role="status">${esc(limitMessage)}. Карточку можно создать. Доступ откроется после принятия приглашения и освобождения места.</div>
+        ${nextSchoolPlan(Number(teaches), Number(isAdmin)) ? kitButtonLink({ text: "Сменить тариф", click: "schoolUpgradeOffer", data: { teachers: Number(teaches), admins: Number(isAdmin) } }) : ""}` : ""}
       ${teaches ? rateBlock(current3.rate, "", true) : ""}
       ${isAdmin ? "" : `<div class="form-section"><h4>Права учителя</h4>${teacherPermissionRows(current3.access)}</div>`}
       <div class="form-section">
@@ -2892,7 +2932,7 @@
     const title = left > 0 ? `На${NBSP}тарифе «${tariff}» осталось ${left}${NBSP}${plural(left, "место", "места", "мест")}` : `На${NBSP}тарифе «${tariff}» места закончились`;
     return `<div class="home-promo">
     <div class="home-promo-text"><div class="home-promo-title">${title}</div><div>Чтобы добавить больше учителей, перейдите на${NBSP}следующий тариф. Ученики и${NBSP}расписание сохранятся</div>
-    <button type="button" class="home-promo-link" data-click="staffChangeTariff">Сменить тариф</button></div>
+    <button type="button" class="home-promo-link" data-click="${left <= 0 ? "schoolUpgradeOffer" : "staffChangeTariff"}" data-teachers="1">Сменить тариф</button></div>
     <img src="assets/glasses_clear.png" alt="">
   </div>`;
   }
@@ -4456,7 +4496,7 @@
     const school2 = schoolData();
     const left = seatsLeft();
     const tariff = esc(school2?.tariffName ?? "");
-    const text = left > 0 ? `На тарифе «${tariff}» осталось ${left}${NBSP}${plural(left, "свободное место", "свободных места", "свободных мест")}` : `На тарифе «${tariff}» свободных мест не${NBSP}осталось. <button type="button" class="status-invite" data-click="staffChangeTariff">Сменить тариф</button>`;
+    const text = left > 0 ? `На тарифе «${tariff}» осталось ${left}${NBSP}${plural(left, "свободное место", "свободных места", "свободных мест")}` : `На тарифе «${tariff}» свободных мест не${NBSP}осталось. <button type="button" class="status-invite" data-click="schoolUpgradeOffer" data-teachers="1">Сменить тариф</button>`;
     return `<div class="add-teacher-card ${left <= 0 ? "full" : ""}">
     <div class="add-teacher-card-title"><span>Добавить учителя</span>${kitIconButton({ icon: plusSvg(), click: "staffAddTeacher", title: "Добавить учителя" })}</div>
     <div class="add-teacher-card-text">${text}</div>
