@@ -2005,10 +2005,10 @@
       title: `Подключите тариф «${plan.name}»`,
       narrow: true,
       body: `<div class="account-detail-list"><h2>Вы достигли лимита тарифа</h2>
-        <p>На тарифе «${currentName}» нет свободных мест для нового сотрудника. Перейдите на «${planName}», чтобы расширить команду. Ученики и расписание сохранятся.</p>
+        <p>На тарифе «${currentName}» нет свободных мест для нового сотрудника. Перейдите на тариф «${planName}», чтобы расширить команду. Ученики и расписание сохранятся.</p>
         <div class="subscription-summary-line"><span>Стоимость</span><strong>${moneyToString(plan.price)} / месяц</strong></div>
         <p>Места для учителей — ${plan.limit}</p><p>Места для администраторов — ${plan.adminLimit}</p></div>`,
-      foot: `${kitButtonDarkViolet({ text: `Перейти на «${plan.name}»`, click: "schoolUpgradeReview", data: { teachers: extraTeachers, admins: extraAdmins }, full: true })}${kitButtonWhite({ text: "Отменить", click: "panelClose", full: true })}`
+      foot: `${kitButtonDarkViolet({ text: "Перейти к оплате", click: "schoolUpgradeReview", data: { teachers: extraTeachers, admins: extraAdmins }, full: true })}${kitButtonWhite({ text: "Отменить", click: "panelBack", full: true })}`
     }));
   });
   onClick("schoolUpgradeReview", el => {
