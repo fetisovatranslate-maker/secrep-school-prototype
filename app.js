@@ -154,7 +154,7 @@
     };
   }
   var db = {
-    school: { name: "Демо школа", tariffName: "Начальная школа", teachersLimit: 5, notificationBot: false },
+    school: { name: "Демо школа", tariffName: "Начальная школа", teachersLimit: 5 },
     teachers: [
       teacher(1, "Преподаватель 01", "teacher", true, "lavender", "Английский", 1e3, "percent", 10, { email: "teacher1@example.com" }),
       teacher(2, "Преподаватель 02", "teacher", true, "pink", "Английский", 1200, "percent", 15, { hasTgBot: true, canAddLessons: true }),
@@ -361,27 +361,6 @@
       throw new ClientError("Сначала назначьте другого администратора");
     }
   }
-  function recordSchoolNotification(event, lesson, previousTeacher) {
-    if (!db.school.notificationBot) return;
-    const recipients = new Set();
-    const addEmployee = (employee) => {
-      if (employee?.hasTgBot && isActiveEmployee(employee)) recipients.add(employee.name);
-    };
-    if (notificationSettings.adminScheduleChanged) {
-      db.teachers.filter((employee) => employee.role === "admin").forEach(addEmployee);
-    }
-    const cancelled = event === "Занятие отменено";
-    if (notificationSettings[cancelled ? "teacherCancelled" : "teacherRescheduled"]) {
-      addEmployee(db.teachers.find((employee) => employee.id === lesson.teacherId));
-      if (previousTeacher) addEmployee(db.teachers.find((employee) => employee.id === previousTeacher));
-    }
-    if (notificationSettings[cancelled ? "studentCancelled" : "studentRescheduled"]) {
-      const group = db.groups.find((entry) => entry.id === lesson.groupId);
-      const pupilIds = lesson.studentId ? [lesson.studentId] : group?.members.filter((member) => !member.inactive).map((member) => member.studentId) ?? [];
-      db.students.filter((pupil) => pupilIds.includes(pupil.id) && !pupil.archived && pupil.hasTgBot).forEach((pupil) => recipients.add(pupil.name));
-    }
-    if (recipients.size) schoolNotificationLog.unshift({ event, names: [...recipients] });
-  }
   function cancelLesson(lesson) {
     if (lesson.cancelled) return;
     if (lesson.completed) throw new ClientError("Проведённое занятие сохраняется в истории");
@@ -393,7 +372,6 @@
         if (packageEntry) packageEntry.used = Math.max(0, packageEntry.used - 1);
       }
     }
-    recordSchoolNotification("Занятие отменено", lesson);
     lesson.cancelled = true;
     lesson.needsTeacher = false;
   }
@@ -626,8 +604,8 @@
     },
     "school/student_payment_reminder_send": (payload) => {
       const row2 = findStudent(num(payload, "studentId"));
-      if (row2.archived || !db.school.notificationBot || !row2.hasTgBot) {
-        throw new ClientError("Для отправки нужен подключённый Telegram-бот школы и ученика");
+      if (row2.archived || !row2.hasTgBot) {
+        throw new ClientError("Для отправки ученик должен подключить Telegram-бота SecRep");
       }
       return { success: true };
     },
@@ -648,10 +626,8 @@
       if (lessonsOverlap(employee.id, new Date(lesson.startMoment), new Date(lesson.endMoment), lesson.id)) {
         throw new ClientError("У преподавателя уже есть занятие в это время");
       }
-      const previousTeacher = lesson.teacherId;
       lesson.teacherId = employee.id;
       lesson.needsTeacher = false;
-      recordSchoolNotification("Назначен новый учитель", lesson, previousTeacher);
       return { success: true };
     },
     "school/student_invite_link_get": (payload) => {
@@ -720,10 +696,7 @@
       if (studentId && findStudent(studentId).archived) throw new ClientError("Ученик в архиве");
       if (groupId && !db.groups.some((group) => group.id === groupId && !group.archived)) throw new ClientError("Группа недоступна");
       if (row2.payment && studentId !== row2.studentId) throw new ClientError("У оплаченного занятия можно изменить учителя и время");
-      const previousTeacher = row2.teacherId;
-      const scheduleChanged = previousTeacher !== teacherId2 || row2.startMoment !== iso(start2) || row2.endMoment !== iso(end);
       Object.assign(row2, { teacherId: teacherId2, studentId, groupId, startMoment: iso(start2), endMoment: iso(end) });
-      if (scheduleChanged) recordSchoolNotification("Занятие изменено", row2, previousTeacher);
       return { id: row2.id };
     },
     "school/lesson_delete": (payload) => {
@@ -1844,13 +1817,6 @@
   ];
   var SECTION_NAMES = { home: "Главная", notifications: "Уведомления", pay: "Пэй" };
   var notificationTab = "admin";
-  var schoolNotificationLog = [];
-  onClick("schoolNotificationLog", () => {
-    openPanel("notificationLog", () => ({
-      title: "Журнал уведомлений · демо",
-      body: `<div class="form-section">${schoolNotificationLog.map(({ event, names }) => `<div><h4>${esc(event)}</h4><p>${esc(names.join(", "))}</p></div>`).join("") || '<p>Здесь появятся уведомления об изменениях расписания.</p>'}</div>`
-    }));
-  });
   var notificationSettings = {
     adminTeacherJoined: true,
     adminTeacherBot: true,
@@ -1909,8 +1875,8 @@
   onClick("notificationPaymentSend", async (el) => {
     const studentId = Number(dataOf(el, "id"));
     const student2 = studentById(studentId);
-    if (!student2 || !db.school.notificationBot || !student2.hasTgBot) {
-      showInfo("Для отправки нужен подключённый Telegram-бот школы и ученика");
+    if (!student2 || student2.archived || !student2.hasTgBot) {
+      showInfo("Для отправки ученик должен подключить Telegram-бота SecRep");
       return;
     }
     const { success } = await api("school/student_payment_reminder_send", { studentId });
@@ -1926,7 +1892,7 @@
       openNotificationPaymentPanel();
       return;
     }
-    showInfo("Уведомления относятся к занятиям выбранной школы. Преподаватели получают сообщения по своим занятиям, ученики — по занятиям, в которых участвуют. Для получения сообщений нужен подключённый канал SecRep. В прототипе настройки демонстрационные.");
+    showInfo("Уведомления относятся к занятиям выбранной школы. Преподаватели получают сообщения по своим занятиям, ученики — по занятиям, в которых участвуют. Для получения сообщений нужно подключить Telegram-бота SecRep. В прототипе настройки демонстрационные.");
   });
   onClick("menuCollapse", () => {
     menuCollapsed = !menuCollapsed;
@@ -2993,10 +2959,6 @@
     goTo({ page: "staff", view: "list" });
   });
   onClick("homeRemindAll", async () => {
-    if (!db.school.notificationBot) {
-      showInfo("Подключите Telegram-бота школы в «Уведомлениях»");
-      return;
-    }
     const connected = moneyDebtors().filter((d) => d.student.hasTgBot);
     if (connected.length === 0) {
       showInfo(`Должники пока не${NBSP}подключены к${NBSP}SecRep, напоминание отправить некому`);
@@ -3186,7 +3148,7 @@
       + notificationRow("adminTeacherBot", "Преподаватель подключил Telegram-бота"))
       + notificationSection("Расписание школы",
       notificationRow("adminScheduleChanged", "Преподаватель назначил, перенёс или отменил занятие"));
-    return `${notificationColumnHeader("Администраторам", "Сообщения администраторам и владельцам выбранной школы")}${notificationSettingsCard(`<div class="notification-settings-stack">${rows}<p class="form-hint">Только события этой школы. Для получения сообщений нужен подключённый канал SecRep.</p></div>`, "teacher")}`;
+    return `${notificationColumnHeader("Администраторам", "Сообщения администраторам и владельцам выбранной школы")}${notificationSettingsCard(`<div class="notification-settings-stack">${rows}<p class="form-hint">Только события этой школы. Для получения сообщений нужно подключить Telegram-бота SecRep.</p></div>`, "teacher")}`;
   }
   function schoolNotificationColumn(recipient) {
     const teacher2 = recipient === "teacher";
@@ -3194,13 +3156,8 @@
     const description = teacher2 ? "Сообщения преподавателям по их занятиям в школе" : "Сообщения ученикам по занятиям, в которых они участвуют";
     const rows = notificationSection("Занятия", notificationRow(`${recipient}Upcoming`, "Напоминать о предстоящих занятиях"))
       + notificationSection("Изменения расписания", notificationRow(`${recipient}Rescheduled`, "Сообщать о переносе занятия") + notificationRow(`${recipient}Cancelled`, "Сообщать об отмене занятия"));
-    return `${notificationColumnHeader(title, description)}${notificationSettingsCard(`<div class="notification-settings-stack">${rows}<p class="form-hint">Для индивидуальных и групповых занятий. Сообщения доступны при подключённом канале SecRep.</p></div>`, teacher2 ? "teacher" : "student")}`;
+    return `${notificationColumnHeader(title, description)}${notificationSettingsCard(`<div class="notification-settings-stack">${rows}<p class="form-hint">Для индивидуальных и групповых занятий. Чтобы получать сообщения, подключите Telegram-бота SecRep.</p></div>`, teacher2 ? "teacher" : "student")}`;
   }
-  onClick("schoolConnectNotificationBot", () => {
-    db.school.notificationBot = true;
-    requestRender();
-    showSuccess("Telegram-бот подключён в демо");
-  });
   function notificationsPage() {
     return page({
       activeMenu: "notifications",
@@ -3210,11 +3167,6 @@
       mainLabel: "Уведомления",
       content: `<div class="notification-page">
         ${notificationActions()}
-        <div class="form-section notification-settings-stack">
-          <h4>Настройки уведомлений школы · Telegram</h4>
-          <p class="form-hint">${db.school.notificationBot ? "Канал школы подключён в демо. Сообщения получат участники с подключённым ботом." : "Канал школы пока не подключён. Настройки можно выбрать заранее."}</p>
-          ${db.school.notificationBot ? kitButtonWhite({ text: "Журнал уведомлений", click: "schoolNotificationLog" }) : kitButtonWhite({ text: "Подключить бота в демо", click: "schoolConnectNotificationBot" })}
-        </div>
         <div class="notification-mobile-view">
           ${tabs([{ key: "admin", text: "Администраторам" }, { key: "teacher", text: "Преподавателям" }, { key: "students", text: "Ученикам" }], notificationTab, "notificationTab")}
           <div class="notification-mobile-content">${notificationTab === "admin" ? schoolAdminNotifications() : schoolNotificationColumn(notificationTab === "students" ? "student" : "teacher")}</div>
